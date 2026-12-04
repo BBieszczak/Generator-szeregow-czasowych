@@ -2,11 +2,16 @@ import pandas as pd
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 
 
-def prognozuj_sarimax(df: pd.DataFrame, df_przyszle: pd.DataFrame | None, horyzont: int) -> pd.Series:
+def prognozuj_sarimax(
+    df: pd.DataFrame,
+    df_przyszle: pd.DataFrame | None,
+    horyzont: int,
+    naglowek: str = "SARIMAX",
+) -> pd.Series:
     y = df.iloc[:, 0]
     exog_hist = df.iloc[:, 1:] if df.shape[1] > 1 else None
 
-    print("\n--- Trenowanie modelu SARIMAX ---")
+    print(f"\n--- Trenowanie modelu {naglowek} ---")
     s = 12 if len(df) >= 24 else (4 if len(df) >= 8 else 1)
     seasonal_order = (1, 1, 0, s) if s > 1 else (0, 0, 0, 0)
 

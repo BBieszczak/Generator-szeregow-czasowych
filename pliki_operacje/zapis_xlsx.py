@@ -6,6 +6,25 @@ from .sciezki import katalog_bazowy
 FOLDER_ZAPISU = katalog_bazowy() / "szeregi_czasowe"
 
 
+def zbuduj_tabele_wynikow(
+    df: pd.DataFrame,
+    prognoza: pd.Series,
+    przedzial_ufnosci: tuple[pd.Series, pd.Series] | None = None,
+) -> pd.DataFrame:
+    """Łączy wartości rzeczywiste, predykcję oraz przedział ufności w jedną tabelę."""
+    df_hist = df[[df.columns[0]]].copy()
+    df_hist.columns = ["Wartość rzeczywista"]
+
+    df_prog = prognoza.to_frame(name="Predykcja")
+    if przedzial_ufnosci is not None:
+        dolna, gorna = przedzial_ufnosci
+        if not dolna.empty and not gorna.empty:
+            df_prog[dolna.name] = dolna
+            df_prog[gorna.name] = gorna
+
+    return df_hist.join(df_prog, how="outer")
+
+
 def zapisz_prognoze(
     df: pd.DataFrame,
     prognoza: pd.Series,
@@ -13,32 +32,12 @@ def zapisz_prognoze(
     horyzont: int,
     przedzial_ufnosci: tuple[pd.Series, pd.Series] | None = None,
 ) -> None:
-    nazwa_y = df.columns[0]
-
-    # 1. Wyciągnięcie danych historycznych
-    df_hist = df[[nazwa_y]].copy()
-    df_hist.columns = ["Wartość rzeczywista"]
-
-    # 2. Przygotowanie pełnej prognozy jako kolumny
-    df_prog = prognoza.to_frame(name="Predykcja")
-
-    # 3. Dodanie przedziałów ufności dla przyszłych obserwacji
     if przedzial_ufnosci is None and horyzont > 0:
         przedzial_ufnosci = oblicz_przedzial_ufnosci(df, prognoza, horyzont)
 
-    if przedzial_ufnosci is not None:
-        dolna, gorna = przedzial_ufnosci
-        if not dolna.empty and not gorna.empty:
-            df_prog[dolna.name] = dolna
-            df_prog[gorna.name] = gorna
+    wynik = zbuduj_tabele_wynikow(df, prognoza, przedzial_ufnosci)
 
-    # 4. Złączenie po datach
-    wynik = df_hist.join(df_prog, how="outer")
-
-    # 5. Tworzenie nazwy pliku i zapis
-    nazwa_pliku = f"{nazwa_modelu}_{horyzont}.xlsx"
-    sciezka = FOLDER_ZAPISU / nazwa_pliku
-
+    sciezka = FOLDER_ZAPISU / f"{nazwa_modelu}_{horyzont}.xlsx"
     FOLDER_ZAPISU.mkdir(parents=True, exist_ok=True)
     wynik.to_excel(sciezka, index_label="Data", engine="openpyxl")
 

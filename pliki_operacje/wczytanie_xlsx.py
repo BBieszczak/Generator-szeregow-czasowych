@@ -27,6 +27,19 @@ def zapytaj_o_dane():
     return sciezka, czas, y, regresory, jednostka, horyzont
 
 
+def parsuj_kolumne_dat(seria: pd.Series) -> pd.Series:
+    """Parsuje kolumnę dat ze standardowych dat Excela lub zapisu RRRRMMM (np. 2020M01)."""
+    if pd.api.types.is_datetime64_any_dtype(seria):
+        return seria
+    tekst = seria.astype(str).str.strip()
+    if not tekst.empty and tekst.str.fullmatch(r"\d{4}M\d{2}").all():
+        return pd.to_datetime(tekst, format="%YM%m")
+    try:
+        return pd.to_datetime(seria)
+    except ValueError:
+        return pd.to_datetime(tekst, format="%YM%m")
+
+
 # --- 2. BUDOWANIE I CZYSZCZENIE SZEREGU ---
 def buduj_szereg_historyczny(sciezka, czas, y, regresory, jednostka):
     kolumny = [czas, y] + regresory
@@ -36,11 +49,7 @@ def buduj_szereg_historyczny(sciezka, czas, y, regresory, jednostka):
     df = df_raw.iloc[:, [indeks_w_df[k] for k in kolumny]].copy()
     nazwa_czasu = df.columns[0]
 
-    # Parsowanie daty
-    try:
-        df[nazwa_czasu] = pd.to_datetime(df[nazwa_czasu])
-    except ValueError:
-        df[nazwa_czasu] = pd.to_datetime(df[nazwa_czasu].astype(str).str.strip(), format="%YM%m")
+    df[nazwa_czasu] = parsuj_kolumne_dat(df[nazwa_czasu])
 
     # Ustawianie indeksu
     df = df.sort_values(by=nazwa_czasu).set_index(nazwa_czasu)

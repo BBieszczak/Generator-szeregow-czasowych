@@ -1,6 +1,12 @@
+from statistics import NormalDist
+
 import numpy as np
 import pandas as pd
-from scipy import stats
+
+try:
+    from scipy import stats
+except ModuleNotFoundError:
+    stats = None
 
 
 def oblicz_przedzial_ufnosci(
@@ -24,7 +30,8 @@ def oblicz_przedzial_ufnosci(
     if np.isnan(se) or se == 0:
         se = float(np.std(y_hist)) * 0.05 if np.std(y_hist) > 0 else 1.0
 
-    z = float(stats.norm.ppf(1 - (1 - poziom) / 2))
+    alfa = 1 - (1 - poziom) / 2
+    z = float(stats.norm.ppf(alfa)) if stats is not None else float(NormalDist().inv_cdf(alfa))
 
     fut_daty = prognoza.index[-horyzont:]
     prog_fut = prognoza.loc[fut_daty].to_numpy(dtype=float)
