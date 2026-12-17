@@ -4,6 +4,7 @@ import pandas as pd
 from pliki_operacje.analiza_szeregu import (
     analizuj_szereg,
     analizuj_trend,
+    analizuj_zmiennosc_i_cyklicznosc,
     okres_sezonowy,
     sprawdz_autokorelacje,
     sprawdz_stacjonarnosc,
@@ -86,6 +87,25 @@ def test_trend_przypadki_brzegowe():
     assert "stałą wartość" in analizuj_trend(pd.Series([7.0] * 10))["blad"]
 
 
+def test_zmiennosc_i_cyklicznosc_sezonowa():
+    t = np.arange(60, dtype=float)
+    seria = pd.Series(100.0 + 0.5 * t + 20.0 * np.sin(2 * np.pi * t / 12.0))
+
+    wynik = analizuj_zmiennosc_i_cyklicznosc(seria, okres=12)
+    assert "blad" not in wynik
+    assert wynik["okno"] == 12
+    assert wynik["ma_ostatnia"] > wynik["ma_pierwsza"]
+    assert wynik["odch_std"] > 0
+    assert abs(wynik["sredni_cykl"] - 12.0) <= 0.5
+    assert abs(wynik["dominujacy_okres_fft"] - 12.0) <= 0.5
+
+
+def test_zmiennosc_i_cyklicznosc_przypadki_brzegowe():
+    assert "Za mało obserwacji" in analizuj_zmiennosc_i_cyklicznosc(pd.Series([1.0, 2.0]))["blad"]
+    wynik_lin = analizuj_zmiennosc_i_cyklicznosc(pd.Series(np.linspace(10.0, 50.0, 20)), okres=4)
+    assert wynik_lin["sredni_cykl"] is None
+
+
 def test_analizuj_szereg_przed_prognoza():
     daty = pd.date_range("2024-01-01", periods=24, freq="MS")
     df = pd.DataFrame({"Sprzedaz": np.linspace(100.0, 200.0, 24)}, index=daty)
@@ -104,6 +124,9 @@ def test_analizuj_szereg_przed_prognoza():
     assert "kwadratowy (st. 2)" in raport
     assert "sześcienny (st. 3)" in raport
     assert "4. stopnia (st. 4)" in raport
+    assert "Średnia krocząca" in raport
+    assert "Odchylenie standardowe:" in raport
+    assert "Średnia cykliczność:" in raport
     assert "Wniosek:" in raport
     assert "Analiza po prognozie" not in raport
 

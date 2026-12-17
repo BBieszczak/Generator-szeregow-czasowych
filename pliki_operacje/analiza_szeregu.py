@@ -242,6 +242,91 @@ def _formatuj_trend(wynik: dict[str, object], wciecie: str = "   ") -> list[str]
     return linie
 
 
+def analizuj_zmiennosc_i_cyklicznosc(seria: pd.Series, okres: int = 12) -> dict[str, object]:
+    """Oblicza średnią kroczącą, odchylenie standardowe (całościowe i kroczące) oraz średnią cykliczność."""
+    wartosci = pd.Series(seria, dtype=float).dropna()
+    n = len(wartosci)
+    if n < 3:
+        return {"blad": "Za mało obserwacji do analizy zmienności i cykliczności (wymagane min. 3)."}
+
+    okno = max(2, min(max(okres, 3), n // 2))
+    ma = wartosci.rolling(window=okno).mean().dropna()
+    odch_std = float(wartosci.std(ddof=1))
+    roll_std = wartosci.rolling(window=okno).std(ddof=1).dropna()
+
+    # Usunięcie trendu liniowego przed analizą cykliczności
+    y_arr = wartosci.to_numpy()
+    t = np.arange(n, dtype=float)
+    wsp_lin = np.polyfit(t, y_arr, 1)
+    detrend = y_arr - np.polyval(wsp_lin, t)
+    std_detrend = float(detrend.std(ddof=1))
+
+    sredni_cykl: float | None = None
+    dominujacy_okres_fft: float | None = None
+
+    if std_detrend > 1e-12:
+        szczyty = np.where((detrend[1:-1] > detrend[:-2]) & (detrend[1:-1] >= detrend[2:]))[0] + 1
+        if len(szczyty) >= 2:
+            sredni_cykl = float(np.mean(np.diff(szczyty)))
+
+        moc = np.abs(np.fft.rfft(detrend)) ** 2
+        czest = np.fft.rfftfreq(n, d=1.0)
+        maska = (czest > 0) & (czest >= 2.0 / n)
+        if np.any(maska):
+            idx_max = int(np.argmax(moc[maska]))
+            f_dom = float(czest[maska][idx_max])
+            if f_dom > 0:
+                dominujacy_okres_fft = float(1.0 / f_dom)
+
+    if sredni_cykl is None and dominujacy_okres_fft is not None:
+        sredni_cykl = dominujacy_okres_fft
+
+    zmiana_std = (
+        "rosnąca"
+        if len(roll_std) >= 2 and roll_std.iloc[-1] > roll_std.iloc[0] * 1.2
+        else (
+            "malejąca"
+            if len(roll_std) >= 2 and roll_std.iloc[-1] < roll_std.iloc[0] * 0.8
+            else "stabilna"
+        )
+    )
+
+    if sredni_cykl is None:
+        opis_cyklu = "Brak wykrywalnych wahań cyklicznych (dane niemal dokładnie liniowe lub stałe)."
+    elif okres > 1 and abs(sredni_cykl - okres) <= max(1.5, okres * 0.2):
+        opis_cyklu = f"Średnia cykliczność (~{sredni_cykl:.1f} okr.) jest zbliżona do sezonu (s={okres}) — wyraźny cykl sezonowy."
+    else:
+        opis_cyklu = f"Średnia długość cyklu wynosi ~{sredni_cykl:.1f} okresów (dominujący okres FFT: {dominujacy_okres_fft:.1f})." if dominujacy_okres_fft else f"Średnia długość cyklu wynosi ~{sredni_cykl:.1f} okresów."
+
+    return {
+        "okno": okno,
+        "ma_pierwsza": float(ma.iloc[0]),
+        "ma_ostatnia": float(ma.iloc[-1]),
+        "ma_min": float(ma.min()),
+        "ma_max": float(ma.max()),
+        "odch_std": odch_std,
+        "roll_std_srednie": float(roll_std.mean()) if not roll_std.empty else 0.0,
+        "zmiennosc_trend": zmiana_std,
+        "sredni_cykl": sredni_cykl,
+        "dominujacy_okres_fft": dominujacy_okres_fft,
+        "omowienie": f"Zmienność w czasie jest {zmiana_std}. {opis_cyklu}",
+    }
+
+
+def _formatuj_zmiennosc_i_cyklicznosc(wynik: dict[str, object], wciecie: str = "   ") -> list[str]:
+    if "blad" in wynik:
+        return [f"{wciecie}• {wynik['blad']}"]
+
+    cykl_str = f"{wynik['sredni_cykl']:.2f} okresów" if wynik["sredni_cykl"] is not None else "brak wyraźnego cyklu"
+    fft_str = f" (FFT: {wynik['dominujacy_okres_fft']:.2f})" if wynik["dominujacy_okres_fft"] is not None else ""
+    return [
+        f"{wciecie}• Średnia krocząca (okno={wynik['okno']}): start = {wynik['ma_pierwsza']:,.2f}, koniec = {wynik['ma_ostatnia']:,.2f} (min {wynik['ma_min']:,.2f}, max {wynik['ma_max']:,.2f})".replace(",", " "),
+        f"{wciecie}• Odchylenie standardowe: całościowe = {wynik['odch_std']:,.2f}, śr. kroczące = {wynik['roll_std_srednie']:,.2f} (zmienność {wynik['zmiennosc_trend']})".replace(",", " "),
+        f"{wciecie}• Średnia cykliczność:    {cykl_str}{fft_str}",
+        f"{wciecie}• Wniosek: {wynik['omowienie']}",
+    ]
+
+
 def analizuj_szereg(
     df: pd.DataFrame,
     jednostka: str,
@@ -270,12 +355,15 @@ def analizuj_szereg(
         "",
         "4. Dekompozycja trendu (wielomiany stopnia 1–4 i R²)",
         *_formatuj_trend(analizuj_trend(y)),
+        "",
+        "5. Średnia krocząca, odchylenie standardowe i cykliczność",
+        *_formatuj_zmiennosc_i_cyklicznosc(analizuj_zmiennosc_i_cyklicznosc(y, okres=okres)),
     ]
 
     if wynik_prognozy is not None:
         nazwa_modelu, prognoza = wynik_prognozy
         reszty = (y - prognoza.reindex(df.index)).dropna()
-        linie.extend(["", f"5. Analiza po prognozie — reszty modelu {nazwa_modelu}"])
+        linie.extend(["", f"6. Analiza po prognozie — reszty modelu {nazwa_modelu}"])
         if reszty.empty:
             linie.append("   • Brak wspólnych obserwacji do wyznaczenia reszt modelu.")
         else:
