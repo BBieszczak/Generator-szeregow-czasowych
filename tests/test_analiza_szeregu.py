@@ -9,6 +9,7 @@ from pliki_operacje.analiza_szeregu import (
     okres_sezonowy,
     sprawdz_autokorelacje,
     sprawdz_stacjonarnosc,
+    zapisz_analize_txt,
 )
 
 
@@ -176,3 +177,13 @@ def test_analizuj_szereg_po_prognozie():
     assert "Autokorelacja reszt (ACF, PACF i Ljung-Box):" in raport
     assert "MAE" in raport
     assert "RMSE" in raport
+
+
+def test_zapisz_analize_txt(tmp_path):
+    cel = tmp_path / "podfolder" / "raport.txt"
+    tresc = "Analiza szeregu — gęstość i skośność: 0.42"
+    wynik = zapisz_analize_txt(tresc, cel)
+
+    assert wynik == cel
+    assert cel.is_file()
+    assert cel.read_text(encoding="utf-8") == tresc

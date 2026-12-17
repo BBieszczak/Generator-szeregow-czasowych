@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from pathlib import Path
 import warnings
 
 import numpy as np
 import pandas as pd
+
+from .sciezki import katalog_bazowy
+
+FOLDER_ZAPISU = katalog_bazowy() / "analizy"
 
 _OKRESY_SEZONOWE: dict[str, tuple[str, int]] = {
     "M": ("Miesięczna", 12),
@@ -516,3 +521,10 @@ def analizuj_szereg(
         ])
 
     return "\n".join(linie)
+
+
+def zapisz_analize_txt(raport: str, sciezka: Path) -> Path:
+    """Zapisuje tekstowy raport analizy do pliku .txt w kodowaniu UTF-8."""
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_text(raport, encoding="utf-8")
+    return sciezka

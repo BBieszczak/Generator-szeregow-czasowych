@@ -306,6 +306,7 @@ class AplikacjaGUI:
         self._zaladowana_sciezka: Path | None = None
         self._przyszle_daty: pd.DatetimeIndex = pd.DatetimeIndex([])
         self._ostatni_wynik: WynikPrognozy | None = None
+        self._ostatni_raport_analizy = ""
         self._oryginalny_obraz: tk.PhotoImage | None = None
         self._przeskalowany_obraz: tk.PhotoImage | None = None
         self._ostatni_czynnik_skali: int | None = None
@@ -586,9 +587,16 @@ class AplikacjaGUI:
             state="disabled",
         )
         self.chk_analiza_po_prognozie.grid(row=0, column=0, sticky="w")
+        przyciski = tk.Frame(pasek, bg=KOLORY["powierzchnia"])
+        przyciski.grid(row=0, column=1, sticky="e")
+        self.przycisk_eksport_analizy = MaterialButton(
+            przyciski, text="Eksportuj do .txt", variant="tonal", height=30, font_size=8, state="disabled",
+            command=self._eksportuj_analize_txt,
+        )
+        self.przycisk_eksport_analizy.pack(side="left", padx=(8, 6))
         MaterialButton(
-            pasek, text="Odśwież analizę", variant="outlined", height=30, font_size=8, command=self._uruchom_analize
-        ).grid(row=0, column=1, sticky="e")
+            przyciski, text="Odśwież analizę", variant="outlined", height=30, font_size=8, command=self._uruchom_analize
+        ).pack(side="left")
 
         ramka = self._ramka_z_obramowaniem(widok, KOLORY["powierzchnia_alt"])
         ramka.grid(row=1, column=0, sticky="nsew")
@@ -873,9 +881,34 @@ class AplikacjaGUI:
             self._obsluz_blad(str(exc), traceback.format_exc())
 
     def _obsluz_analize(self, raport: str) -> None:
+        self._ostatni_raport_analizy = raport
         self._ustaw_tekst_analizy(raport)
+        self.przycisk_eksport_analizy.configure(state="normal")
         self._ustaw_stan_pracy(False, "Gotowe! Zakończono analizę szeregu.", "success", "Zakończono")
         self.przelacznik_zakladek.wybierz("analiza")
+
+    def _eksportuj_analize_txt(self) -> None:
+        if not self._ostatni_raport_analizy:
+            return
+        from pliki_operacje.analiza_szeregu import FOLDER_ZAPISU, zapisz_analize_txt
+
+        FOLDER_ZAPISU.mkdir(parents=True, exist_ok=True)
+        nazwa_y = self.zmienna_y.get().split("—")[-1].strip() or "szereg"
+        domyslna = f"analiza_{nazwa_y}.txt".replace(" ", "_")
+        sciezka = filedialog.asksaveasfilename(
+            title="Zapisz raport analizy",
+            initialdir=str(FOLDER_ZAPISU),
+            initialfile=domyslna,
+            defaultextension=".txt",
+            filetypes=[("Plik tekstowy", "*.txt")],
+        )
+        if not sciezka:
+            return
+        try:
+            zapisany = zapisz_analize_txt(self._ostatni_raport_analizy, Path(sciezka))
+            self.zmienna_statusu.set(f"Zapisano raport: {zapisany.name}")
+        except Exception as exc:
+            messagebox.showerror("Błąd zapisu", str(exc))
 
     def _ustaw_tekst_analizy(self, tekst: str) -> None:
         self.pole_analizy.configure(state="normal")

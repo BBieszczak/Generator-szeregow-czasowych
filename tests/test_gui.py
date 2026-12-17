@@ -243,6 +243,13 @@ def test_komponenty_material_i_aplikacja_gui(tk_root, przykladowy_excel):
             app._obsluz_analize(raport_przed)
             assert "Sprzedaz" in app.pole_analizy.get("1.0", "end")
             assert str(app.chk_analiza_po_prognozie.cget("state")) == "disabled"
+            assert app.przycisk_eksport_analizy.cget("state") == "normal"
+
+            cel_txt = przykladowy_excel.parent / "raport_test.txt"
+            with patch("gui.aplikacja.filedialog.asksaveasfilename", return_value=str(cel_txt)):
+                app._eksportuj_analize_txt()
+            assert cel_txt.is_file()
+            assert "Sprzedaz" in cel_txt.read_text(encoding="utf-8")
 
             okno_reg = app._otworz_okno_regresorow()
             assert okno_reg is not None
