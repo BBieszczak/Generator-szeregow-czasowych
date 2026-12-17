@@ -239,6 +239,52 @@ def zbuduj_tabele_podgladu(
     return zbuduj_tabele_wynikow(df, prognoza, przedzial_ufnosci)
 
 
+def _wczytaj_szereg(
+    sciezka: Path,
+    kod_czasu: str,
+    kod_y: str,
+    kody_reg: list[str],
+    kod_jedn: str,
+) -> pd.DataFrame:
+    """Wczytuje szereg historyczny z Excela i weryfikuje kompletność danych."""
+    from pliki_operacje.wczytanie_xlsx import buduj_szereg_historyczny
+
+    df = buduj_szereg_historyczny(sciezka, kod_czasu, kod_y, kody_reg, kod_jedn)
+    if df.empty:
+        raise ValueError("Wczytana tabela nie zawiera żadnych danych.")
+    if df.isna().any().any():
+        raise ValueError(
+            "W danych pojawiły się puste wartości po dopasowaniu częstotliwości. "
+            "Sprawdź, czy daty są kolejnymi początkami okresów bez przerw i bez pustych komórek."
+        )
+    return df
+
+
+def wykonaj_analize(
+    sciezka: Path,
+    czas: str,
+    y: str,
+    jednostka: str,
+    ostatni_wynik: WynikPrognozy | None = None,
+) -> str:
+    """Wczytuje szereg historyczny i generuje raport analizy (przed lub po prognozie)."""
+    from pliki_operacje.analiza_szeregu import analizuj_szereg
+
+    kod_czasu, kod_y, _ = waliduj_wybor_kolumn(czas, y, [])
+    kod_jedn = wyodrebnij_kod_czestotliwosci(jednostka)
+    df = _wczytaj_szereg(sciezka, kod_czasu, kod_y, [], kod_jedn)
+
+    wynik_prognozy: tuple[str, pd.Series] | None = None
+    if (
+        ostatni_wynik is not None
+        and ostatni_wynik.df.columns[0] == df.columns[0]
+        and ostatni_wynik.df.index.equals(df.index)
+    ):
+        wynik_prognozy = (ostatni_wynik.nazwa_modelu, ostatni_wynik.prognoza)
+
+    return analizuj_szereg(df, kod_jedn, wynik_prognozy=wynik_prognozy)
+
+
 def wykonaj_prognoze(
     sciezka: Path,
     czas: str,
@@ -253,21 +299,13 @@ def wykonaj_prognoze(
     """Wczytuje dane, uruchamia model i zapisuje pliki wynikowe."""
     from pliki_operacje import generowanie_wykresu, zapis_xlsx
     from pliki_operacje.przedzial_ufnosci import oblicz_przedzial_ufnosci
-    from pliki_operacje.wczytanie_xlsx import buduj_szereg_historyczny
 
     kod_czasu, kod_y, kody_reg = waliduj_wybor_kolumn(czas, y, regresory)
     kod_jedn = wyodrebnij_kod_czestotliwosci(jednostka)
     horyzont_int = waliduj_horyzont(horyzont)
     model_kanoniczny = wyodrebnij_nazwe_modelu(nazwa_modelu)
 
-    df = buduj_szereg_historyczny(sciezka, kod_czasu, kod_y, kody_reg, kod_jedn)
-    if df.empty:
-        raise ValueError("Wczytana tabela nie zawiera żadnych danych.")
-    if df.isna().any().any():
-        raise ValueError(
-            "W danych pojawiły się puste wartości po dopasowaniu częstotliwości. "
-            "Sprawdź, czy daty są kolejnymi początkami okresów bez przerw i bez pustych komórek."
-        )
+    df = _wczytaj_szereg(sciezka, kod_czasu, kod_y, kody_reg, kod_jedn)
 
     df_przyszle: pd.DataFrame | None = None
     if kody_reg:

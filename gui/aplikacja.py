@@ -33,6 +33,7 @@ from gui.logika import (
     waliduj_horyzont,
     waliduj_wybor_kolumn,
     wczytaj_naglowki_kolumn,
+    wykonaj_analize,
     wykonaj_prognoze,
     wyodrebnij_kod_czestotliwosci,
     wyodrebnij_litere_kolumny,
@@ -458,19 +459,23 @@ class AplikacjaGUI:
         karta_akcja.grid(row=3, column=0, sticky="ew")
         karta_akcja.tresc.columnconfigure(0, weight=1)
         karta_akcja.tresc.grid_configure(pady=(12, 12))
+        self.przycisk_analiza = MaterialButton(
+            karta_akcja.tresc, text="Testuj i omów", variant="tonal", height=36, font_size=9, command=self._uruchom_analize
+        )
+        self.przycisk_analiza.grid(row=0, column=0, sticky="ew", pady=(0, 6))
         self.przycisk_start = MaterialButton(
             karta_akcja.tresc, text="Generuj prognozę", variant="filled", height=42, font_size=10, command=self._uruchom_prognoze
         )
-        self.przycisk_start.grid(row=0, column=0, sticky="ew")
+        self.przycisk_start.grid(row=1, column=0, sticky="ew")
         self.pasek_postepu = ttk.Progressbar(
             karta_akcja.tresc, mode="indeterminate", style="Material.Horizontal.TProgressbar"
         )
-        self.pasek_postepu.grid(row=1, column=0, sticky="ew", pady=(10, 4))
+        self.pasek_postepu.grid(row=2, column=0, sticky="ew", pady=(10, 4))
         self.zmienna_statusu = tk.StringVar(value="Gotowy do wygenerowania prognozy.")
         tk.Label(
             karta_akcja.tresc, textvariable=self.zmienna_statusu, bg=KOLORY["powierzchnia"],
             fg=KOLORY["tekst_drugorzedny"], font=czcionka(8), anchor="w",
-        ).grid(row=2, column=0, sticky="w")
+        ).grid(row=3, column=0, sticky="w")
 
     def _zbuduj_panel_wynikow(self, rodzic: tk.Frame) -> None:
         rodzic.columnconfigure(0, weight=1)
@@ -486,7 +491,7 @@ class AplikacjaGUI:
         gorny.columnconfigure(1, weight=1)
         self.przelacznik_zakladek = SegmentedTabs(
             gorny,
-            [("wykres", "Wykres"), ("tabela", "Tabela wyników"), ("logi", "Logi")],
+            [("wykres", "Wykres"), ("tabela", "Tabela wyników"), ("analiza", "Analiza"), ("logi", "Logi")],
             on_change=lambda k: self._widoki_zakladek[k].tkraise(),
         )
         self.przelacznik_zakladek.grid(row=0, column=0, sticky="w")
@@ -502,6 +507,7 @@ class AplikacjaGUI:
 
         self._zbuduj_widok_wykresu(kontener)
         self._zbuduj_widok_tabeli(kontener)
+        self._zbuduj_widok_analizy(kontener)
         self._zbuduj_widok_logow(kontener)
         self._widoki_zakladek["wykres"].tkraise()
 
@@ -565,6 +571,37 @@ class AplikacjaGUI:
         self.tabela_wynikow.grid(row=0, column=0, sticky="nsew")
         scroll_y.grid(row=0, column=1, sticky="ns")
 
+    def _zbuduj_widok_analizy(self, rodzic: tk.Frame) -> None:
+        widok = self._utworz_zakladke(rodzic, "analiza", wiersz_rozciagany=1)
+        pasek = tk.Frame(widok, bg=KOLORY["powierzchnia"])
+        pasek.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        pasek.columnconfigure(0, weight=1)
+
+        self.zmienna_analiza_po_prognozie = tk.BooleanVar(value=True)
+        self.chk_analiza_po_prognozie = ttk.Checkbutton(
+            pasek,
+            text="Uwzględnij reszty ostatniej prognozy",
+            variable=self.zmienna_analiza_po_prognozie,
+            style="Card.TCheckbutton",
+            state="disabled",
+        )
+        self.chk_analiza_po_prognozie.grid(row=0, column=0, sticky="w")
+        MaterialButton(
+            pasek, text="Odśwież analizę", variant="outlined", height=30, font_size=8, command=self._uruchom_analize
+        ).grid(row=0, column=1, sticky="e")
+
+        ramka = self._ramka_z_obramowaniem(widok, KOLORY["powierzchnia_alt"])
+        ramka.grid(row=1, column=0, sticky="nsew")
+        self.pole_analizy = tk.Text(
+            ramka, wrap="word", state="disabled", font=("Consolas", 9),
+            bg=KOLORY["powierzchnia_alt"], fg=KOLORY["tekst"], bd=0, padx=12, pady=12,
+        )
+        scroll_y = ttk.Scrollbar(ramka, orient="vertical", command=self.pole_analizy.yview)
+        self.pole_analizy.configure(yscrollcommand=scroll_y.set)
+        self.pole_analizy.grid(row=0, column=0, sticky="nsew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        self._ustaw_tekst_analizy("Kliknij „Testuj i omów” po lewej stronie, aby przeanalizować wybrany szereg.")
+
     def _zbuduj_widok_logow(self, rodzic: tk.Frame) -> None:
         widok = self._utworz_zakladke(rodzic, "logi")
         ramka = self._ramka_z_obramowaniem(widok, KOLORY["powierzchnia_alt"])
@@ -614,6 +651,8 @@ class AplikacjaGUI:
 
         if self._zaladowana_sciezka != sciezka:
             self._zaladowana_sciezka = sciezka
+            self._ostatni_wynik = None
+            self.chk_analiza_po_prognozie.configure(state="disabled")
             self._zapisane_wartosci_regresorow.clear()
             for zmienna in self._zmienne_regresorow.values():
                 zmienna.set(False)
@@ -725,6 +764,34 @@ class AplikacjaGUI:
             for lit in wybrane
         )
 
+    def _uruchom_analize(self) -> None:
+        if self._trwa_obliczanie:
+            return
+        try:
+            sciezka = rozwiaz_sciezke_pliku(self.zmienna_plik.get())
+            czas, y, _ = waliduj_wybor_kolumn(self.zmienna_czas.get(), self.zmienna_y.get(), [])
+            jednostka = wyodrebnij_kod_czestotliwosci(self.zmienna_czestotliwosc.get())
+        except Exception as exc:
+            messagebox.showerror("Niepoprawne dane", str(exc))
+            return
+
+        ostatni = self._ostatni_wynik if self.zmienna_analiza_po_prognozie.get() else None
+        self._ustaw_stan_pracy(True, "Analizowanie szeregu czasowego...", "busy", "Analizuję...")
+        threading.Thread(
+            target=self._watek_analizy,
+            args=(sciezka, czas, y, jednostka, ostatni),
+            daemon=True,
+        ).start()
+
+    def _watek_analizy(
+        self, sciezka: Path, czas: str, y: str, jednostka: str, ostatni: WynikPrognozy | None
+    ) -> None:
+        try:
+            raport = wykonaj_analize(sciezka, czas, y, jednostka, ostatni_wynik=ostatni)
+            self._kolejka.put(("analiza_ok", raport))
+        except Exception as exc:
+            self._kolejka.put(("blad", str(exc), traceback.format_exc()))
+
     def _uruchom_prognoze(self) -> None:
         if self._trwa_obliczanie:
             return
@@ -776,6 +843,8 @@ class AplikacjaGUI:
                     self._dopisz_log(zdarzenie[1])
                 elif zdarzenie[0] == "sukces":
                     self._obsluz_sukces(zdarzenie[1])
+                elif zdarzenie[0] == "analiza_ok":
+                    self._obsluz_analize(zdarzenie[1])
                 elif zdarzenie[0] == "blad":
                     self._obsluz_blad(zdarzenie[1], zdarzenie[2])
         if not self._zamknieto:
@@ -791,6 +860,7 @@ class AplikacjaGUI:
                     wynik.df, wynik.prognoza, wynik.nazwa_modelu, wynik.horyzont, przedzial_ufnosci=wynik.przedzial_ufnosci
                 )
             self._ostatni_wynik = wynik
+            self.chk_analiza_po_prognozie.configure(state="normal")
             self._zaladuj_obraz_wykresu(wynik.sciezka_png)
             self._wypelnij_tabele_wynikow()
             self._wlacz_przyciski_wyniku(wynik)
@@ -802,10 +872,21 @@ class AplikacjaGUI:
         except Exception as exc:
             self._obsluz_blad(str(exc), traceback.format_exc())
 
+    def _obsluz_analize(self, raport: str) -> None:
+        self._ustaw_tekst_analizy(raport)
+        self._ustaw_stan_pracy(False, "Gotowe! Zakończono analizę szeregu.", "success", "Zakończono")
+        self.przelacznik_zakladek.wybierz("analiza")
+
+    def _ustaw_tekst_analizy(self, tekst: str) -> None:
+        self.pole_analizy.configure(state="normal")
+        self.pole_analizy.delete("1.0", "end")
+        self.pole_analizy.insert("1.0", tekst)
+        self.pole_analizy.configure(state="disabled")
+
     def _obsluz_blad(self, komunikat: str, szczegoly: str) -> None:
         self._dopisz_log(f"\n[BŁĄD] {szczegoly}\n")
-        self._ustaw_stan_pracy(False, "Wystąpił błąd podczas generowania prognozy.", "error", "Błąd")
-        messagebox.showerror("Błąd prognozowania", komunikat)
+        self._ustaw_stan_pracy(False, "Wystąpił błąd podczas działania programu.", "error", "Błąd")
+        messagebox.showerror("Błąd", komunikat)
 
     def _ustaw_stan_pracy(
         self, aktywny: bool, tekst_statusu: str, tryb_badge: str = "neutral", badge_tekst: str = "Gotowy"
@@ -813,7 +894,9 @@ class AplikacjaGUI:
         self._trwa_obliczanie = aktywny
         self.zmienna_statusu.set(tekst_statusu)
         self.status_badge.ustaw(badge_tekst, tryb_badge)
-        self.przycisk_start.configure(state="disabled" if aktywny else "normal")
+        stan = "disabled" if aktywny else "normal"
+        self.przycisk_start.configure(state=stan)
+        self.przycisk_analiza.configure(state=stan)
         self.pasek_postepu.start(12) if aktywny else self.pasek_postepu.stop()
 
     def _dopisz_log(self, tekst: str) -> None:

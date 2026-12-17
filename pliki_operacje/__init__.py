@@ -3,6 +3,7 @@ __all__ = [
     "zapisz_prognoze",
     "zapisz_wykres",
     "oblicz_przedzial_ufnosci",
+    "analizuj_szereg",
 ]
 
 
@@ -24,4 +25,8 @@ def __getattr__(name: str):
         from .przedzial_ufnosci import oblicz_przedzial_ufnosci
 
         return oblicz_przedzial_ufnosci
+    if name == "analizuj_szereg":
+        from .analiza_szeregu import analizuj_szereg
+
+        return analizuj_szereg
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

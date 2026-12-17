@@ -15,6 +15,7 @@ from gui.logika import (
     waliduj_horyzont,
     waliduj_wybor_kolumn,
     wczytaj_naglowki_kolumn,
+    wykonaj_analize,
     wykonaj_prognoze,
     wyodrebnij_kod_czestotliwosci,
     wyodrebnij_litere_kolumny,
@@ -235,6 +236,14 @@ def test_komponenty_material_i_aplikacja_gui(tk_root, przykladowy_excel):
             app._odswiez_stan_regresorow()
             assert app.przycisk_edytuj_reg.winfo_manager() != ""
 
+            raport_przed = wykonaj_analize(przykladowy_excel, "A — Data", "B — Sprzedaz", "M — Miesięczna")
+            assert "Sprzedaz" in raport_przed
+            assert "Analiza po prognozie" not in raport_przed
+
+            app._obsluz_analize(raport_przed)
+            assert "Sprzedaz" in app.pole_analizy.get("1.0", "end")
+            assert str(app.chk_analiza_po_prognozie.cget("state")) == "disabled"
+
             okno_reg = app._otworz_okno_regresorow()
             assert okno_reg is not None
             okno_reg._wypelnij_wszystkie("0", tylko_puste=True)
@@ -263,6 +272,30 @@ def test_komponenty_material_i_aplikacja_gui(tk_root, przykladowy_excel):
                 app._obsluz_sukces(wynik)
                 assert app.przycisk_otworz_xlsx.cget("state") == "normal"
                 assert app.przycisk_otworz_png.cget("state") == "normal"
+                assert str(app.chk_analiza_po_prognozie.cget("state")) == "normal"
+
+            raport_po = wykonaj_analize(
+                przykladowy_excel,
+                "A — Data",
+                "B — Sprzedaz",
+                "M — Miesięczna",
+                ostatni_wynik=WynikPrognozy(
+                    df=pd.DataFrame(
+                        {"Sprzedaz": [1000.5, 1200.0, 1300.25]},
+                        index=pd.date_range("2024-01-01", periods=3, freq="MS"),
+                    ),
+                    prognoza=pd.Series(
+                        [1000.0, 1205.0, 1295.0, 1350.0],
+                        index=pd.date_range("2024-01-01", periods=4, freq="MS"),
+                    ),
+                    przedzial_ufnosci=(dolna_demo, gorna_demo),
+                    nazwa_modelu="ARIMA",
+                    horyzont=1,
+                    sciezka_xlsx=przykladowy_excel,
+                    sciezka_png=przykladowy_excel.with_suffix(".png"),
+                ),
+            )
+            assert "Analiza po prognozie — reszty modelu ARIMA" in raport_po
 
             app._przy_zamknieciu()
     finally:
