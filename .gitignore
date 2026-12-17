@@ -20,3 +20,8 @@ htmlcov/
 build/
 dist/
 *.spec
+
+# Wygenerowane wyniki programu
+analizy/
+szeregi_czasowe/
+wykresy/

@@ -1,14 +1,16 @@
 import pandas as pd
 from tbats import TBATS
 
+from modele._wspolne import okres_z_indeksu
+
 
 def prognozuj_btst(df: pd.DataFrame, df_przyszle: pd.DataFrame | None, horyzont: int) -> pd.Series:
     print("\n--- Trenowanie modelu BATS/TBATS ---")
     y = df.iloc[:, 0].to_numpy(dtype=float)
 
-    okres = 12 if len(y) >= 24 else (4 if len(y) >= 8 else None)
+    okres = okres_z_indeksu(df)
     estimator = TBATS(
-        seasonal_periods=[okres] if okres else None,
+        seasonal_periods=[okres] if okres > 1 else None,
         use_arma_errors=False,
         use_box_cox=False,
     )

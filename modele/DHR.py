@@ -2,7 +2,7 @@ import pandas as pd
 from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.deterministic import DeterministicProcess, Fourier
 
-from modele._wspolne import zloz_prognoze_statsmodels
+from modele._wspolne import okres_z_indeksu, zloz_prognoze_statsmodels
 
 
 def prognozuj_dhr(df: pd.DataFrame, df_przyszle: pd.DataFrame | None, horyzont: int) -> pd.Series:
@@ -10,7 +10,7 @@ def prognozuj_dhr(df: pd.DataFrame, df_przyszle: pd.DataFrame | None, horyzont: 
     exog_user_hist = df.iloc[:, 1:] if df.shape[1] > 1 else None
 
     print("\n--- Trenowanie modelu DHR (Dynamic Harmonic Regression) ---")
-    period = 12 if len(df) >= 24 else max(2, min(4, len(df) // 2))
+    period = max(2, okres_z_indeksu(df))
     order = 1 if period <= 4 else 2
 
     dp = DeterministicProcess(index=df.index, period=period, additional_terms=[Fourier(period=period, order=order)])

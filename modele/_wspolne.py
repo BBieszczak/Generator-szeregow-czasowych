@@ -12,6 +12,20 @@ def _przyszle_daty(df: pd.DataFrame, horyzont: int) -> pd.DatetimeIndex:
     return pd.date_range(start=df.index[-1], periods=horyzont + 1, freq=df.index.freq)[1:]
 
 
+def okres_z_indeksu(df: pd.DataFrame) -> int:
+    """Wyznacza okres sezonowy z częstotliwości indeksu (MS→12, QS→4, YS→1)."""
+    freq = (getattr(df.index, "freqstr", None) or "").upper()
+    if freq.startswith("M"):
+        okres = 12
+    elif freq.startswith("Q"):
+        okres = 4
+    elif freq.startswith(("Y", "A")):
+        okres = 1
+    else:
+        okres = 12 if len(df) >= 24 else (4 if len(df) >= 8 else 1)
+    return okres if len(df) >= 2 * okres else 1
+
+
 def zloz_prognoze_statsmodels(dopasowany_model, df: pd.DataFrame, horyzont: int, exog_fut=None) -> pd.Series:
     """Łączy predykcję historyczną, prognozę przyszłą i natywny 95% przedział predykcji statsmodels."""
     import pandas as pd
@@ -52,7 +66,7 @@ def trenuj_i_prognozuj_torch(
     std_y = y_raw.std() if y_raw.std() > 0 else 1.0
     y_norm = (y_raw - mean_y) / std_y
 
-    has_exog = df.shape[1] > 1
+    has_exog = df.shape[1] > 1 and df_przyszle is not None
     if has_exog:
         exog_raw = df.iloc[:, 1:].to_numpy(dtype=float)
         mean_exog = exog_raw.mean(axis=0)
@@ -63,7 +77,8 @@ def trenuj_i_prognozuj_torch(
         exog_fut_norm = None
         features = y_norm.reshape(-1, 1)
 
-    window = max(1, min(3, n // 3))
+    okres = okres_z_indeksu(df)
+    window = max(1, min(okres if okres > 1 else 3, n // 3))
     X_t = torch.tensor(np.array([features[i : i + window] for i in range(n - window)]), dtype=torch.float32)
     Y_t = torch.tensor(np.array([y_norm[i + window] for i in range(n - window)]), dtype=torch.float32).unsqueeze(-1)
 
@@ -108,11 +123,12 @@ def prognozuj_z_opoznieniami(
     print(f"\n--- {naglowek} ---")
     y = df.iloc[:, 0].to_numpy(dtype=float)
     n = len(y)
-    has_exog = df.shape[1] > 1
+    has_exog = df.shape[1] > 1 and df_przyszle is not None
     exog = df.iloc[:, 1:].to_numpy(dtype=float) if has_exog else None
-    exog_fut = df_przyszle.to_numpy(dtype=float) if (has_exog and df_przyszle is not None) else None
+    exog_fut = df_przyszle.to_numpy(dtype=float) if has_exog else None
 
-    p = max(1, min(3, n // 3))
+    okres = okres_z_indeksu(df)
+    p = max(1, min(okres if okres > 1 else 3, n // 3))
     X = np.array([list(y[i - p : i]) + (list(exog[i]) if has_exog else []) for i in range(p, n)])
     Y = y[p:]
     model.fit(X, Y)
@@ -146,7 +162,7 @@ def prognozuj_pygam(
     n = len(y)
     t_hist = np.arange(n).reshape(-1, 1)
 
-    if df.shape[1] > 1:
+    if df.shape[1] > 1 and df_przyszle is not None:
         X_hist = np.column_stack([t_hist, df.iloc[:, 1:].to_numpy(dtype=float)])
         X_fut = np.column_stack([np.arange(n, n + horyzont).reshape(-1, 1), df_przyszle.to_numpy(dtype=float)])
         X_all = np.vstack([X_hist, X_fut])

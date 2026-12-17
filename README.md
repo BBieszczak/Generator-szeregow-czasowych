@@ -1,6 +1,6 @@
 # Generator szeregów czasowych
 
-Aplikacja okienkowa tworząca prognozę liczbową (tabelę `.xlsx` oraz wykres `.png`) na podstawie danych historycznych z pliku Excel.
+Aplikacja okienkowa tworząca prognozę liczbową (tabelę `.xlsx`, wykres `.png`) oraz pełny raport diagnostyczny szeregu czasowego (`.txt`) na podstawie danych historycznych z pliku Excel.
 
 ## Jak przygotować dane w Excelu
 
@@ -29,10 +29,14 @@ Dane umieść w **1. arkuszu** według poniższego układu:
    * ustaw **Okresy w przód** wpisując liczbę lub klikając strzałki **`▼` / `▲`**,
    * wybierz **Model prognozy** z listy (np. `1. ARIMA`).
 4. **Krok 3 — Dodatkowe kolumny (opcjonalnie):** jeśli chcesz użyć regresorów, zaznacz je na liście i kliknij **`Wprowadź wartości...`** (w wyskakującym oknie wpisz wartości na przyszłe okresy lub użyj **`Wypełnij puste zerem`** i kliknij **`Zapisz`**).
-5. **Wygeneruj i odbierz wyniki:**
+5. **Przeanalizuj dane (opcjonalnie — przed lub po prognozie):**
+   * kliknij **`Testuj i omów`**, aby otworzyć zakładkę **Analiza** z opisem szeregu (stacjonarność ADF/KPSS, autokorelacja ACF/PACF/Ljung-Box, dekompozycja trendu st. 1–4 i $R^2$, średnia krocząca, zmienność, cykliczność, siła sezonowości oraz podpowiedź wyboru modelu),
+   * po wygenerowaniu prognozy możesz zaznaczyć **`Uwzględnij reszty ostatniej prognozy`** i odświeżyć analizę, aby sprawdzić jakość dopasowania modelu,
+   * przycisk **`Eksportuj do .txt`** zapisuje raport w folderze `analizy/`.
+6. **Wygeneruj i odbierz wyniki:**
    * kliknij **`Generuj prognozę`** (jeśli wybrano regresory i nie uzupełniono pól, okno do ich wpisania otworzy się automatycznie),
-   * po zakończeniu zobaczysz podgląd w zakładkach **Wykres**, **Tabela wyników** (z filtrem samych przyszłych okresów) oraz **Logi**,
-   * na dole możesz od razu kliknąć **`Otwórz wykres (.png)`**, **`Otwórz Excel (.xlsx)`** lub **`Folder wyników`** (pliki zapisują się w folderach `wykresy/` i `szeregi_czasowe/`).
+   * po zakończeniu zobaczysz podgląd w zakładkach **Wykres**, **Tabela wyników** (z filtrem samych przyszłych okresów), **Analiza** oraz **Logi**,
+   * na dole możesz od razu kliknąć **`Otwórz wykres (.png)`**, **`Otwórz Excel (.xlsx)`** lub **`Folder wyników`** (pliki zapisują się w folderach `wykresy/`, `szeregi_czasowe/` i `analizy/`).
 
 ---
 
@@ -60,7 +64,7 @@ pytest
 pip install pyinstaller
 pyinstaller --onedir --windowed --name GeneratorSzeregowCzasowych main.py
 ```
-Po zbudowaniu w trybie `--onedir` (zalecany dla szybszego uruchamiania) w folderze `dist/GeneratorSzeregowCzasowych/` powstanie plik `.exe`. Przed wysłaniem programu na inne urządzenie umieść obok pliku `.exe` folder `pliki_do_wczytania` z danymi `.xlsx`. Foldery `szeregi_czasowe` i `wykresy` utworzą się automatycznie.
+Po zbudowaniu w trybie `--onedir` (zalecany dla szybszego uruchamiania) w folderze `dist/GeneratorSzeregowCzasowych/` powstanie plik `.exe`. Przed wysłaniem programu na inne urządzenie umieść obok pliku `.exe` folder `pliki_do_wczytania` z danymi `.xlsx`. Foldery `szeregi_czasowe`, `wykresy` i `analizy` utworzą się automatycznie.
 
 ---
 

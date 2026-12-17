@@ -1,7 +1,7 @@
 import pandas as pd
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 
-from modele._wspolne import zloz_prognoze_statsmodels
+from modele._wspolne import okres_z_indeksu, zloz_prognoze_statsmodels
 
 
 def prognozuj_sarimax(
@@ -14,7 +14,7 @@ def prognozuj_sarimax(
     exog_hist = df.iloc[:, 1:] if df.shape[1] > 1 else None
 
     print(f"\n--- Trenowanie modelu {naglowek} ---")
-    s = 12 if len(df) >= 24 else (4 if len(df) >= 8 else 1)
+    s = okres_z_indeksu(df)
     seasonal_order = (1, 1, 0, s) if s > 1 else (0, 0, 0, 0)
 
     dopasowany_model = SARIMAX(
