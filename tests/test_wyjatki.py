@@ -9,7 +9,7 @@ def test_wartosc_kolumny_poprawna(kolumna):
     wartosc_kolumny(kolumna)
 
 
-@pytest.mark.parametrize("kolumna", ["", "1", "A1", "ABC", "@#", "A B"])
+@pytest.mark.parametrize("kolumna", ["", "1", "A1", "ABC", "@#", "A B", "Ą"])
 def test_wartosc_kolumny_niepoprawna(kolumna):
     with pytest.raises(ValueError):
         wartosc_kolumny(kolumna)
@@ -27,7 +27,7 @@ def test_poprawnosc_nazwy_pliku_nie_istnieje():
 
 
 def test_poprawnosc_nazwy_pliku_istnieje(tmp_path):
-    (tmp_path / "dane.xlsx").touch()
+    (tmp_path / "dane.XLSX").touch()
     with patch("pliki_operacje.wyjatki.FOLDER_Z_PLIKAMI", tmp_path):
-        sciezka = poprawnosc_nazwy_pliku("dane.xlsx")
+        sciezka = poprawnosc_nazwy_pliku("dane.XLSX")
         assert sciezka.is_file()

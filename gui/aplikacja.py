@@ -5,6 +5,7 @@ import ctypes
 import math
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -893,8 +894,9 @@ class AplikacjaGUI:
         from pliki_operacje.analiza_szeregu import FOLDER_ZAPISU, zapisz_analize_txt
 
         FOLDER_ZAPISU.mkdir(parents=True, exist_ok=True)
-        nazwa_y = self.zmienna_y.get().split("—")[-1].strip() or "szereg"
-        domyslna = f"analiza_{nazwa_y}.txt".replace(" ", "_")
+        surowa_nazwa = self.zmienna_y.get().split("—")[-1].strip()
+        nazwa_y = re.sub(r'[\\/:*?"<>|\s]+', "_", surowa_nazwa).strip("_") or "szereg"
+        domyslna = f"analiza_{nazwa_y}.txt"
         sciezka = filedialog.asksaveasfilename(
             title="Zapisz raport analizy",
             initialdir=str(FOLDER_ZAPISU),

@@ -28,16 +28,19 @@ def zapytaj_o_dane():
 
 
 def parsuj_kolumne_dat(seria: pd.Series) -> pd.Series:
-    """Parsuje kolumnę dat ze standardowych dat Excela lub zapisu RRRRMMM (np. 2020M01)."""
+    """Parsuje kolumnę dat ze standardowych dat Excela, lat (np. 2020) lub zapisu RRRRMMM (np. 2020M01)."""
     if pd.api.types.is_datetime64_any_dtype(seria):
         return seria
-    tekst = seria.astype(str).str.strip()
-    if not tekst.empty and tekst.str.fullmatch(r"\d{4}M\d{2}").all():
-        return pd.to_datetime(tekst, format="%YM%m")
+    niepuste = seria.dropna().astype(str).str.strip()
+    if not niepuste.empty and niepuste.str.fullmatch(r"\d{4}(\.0)?").all():
+        lata = seria.astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
+        return pd.to_datetime(lata, format="%Y", errors="coerce")
+    if not niepuste.empty and niepuste.str.fullmatch(r"\d{4}M\d{2}").all():
+        return pd.to_datetime(seria.astype(str).str.strip(), format="%YM%m", errors="coerce")
     try:
         return pd.to_datetime(seria)
     except ValueError:
-        return pd.to_datetime(tekst, format="%YM%m")
+        return pd.to_datetime(seria.astype(str).str.strip(), format="%YM%m")
 
 
 # --- 2. BUDOWANIE I CZYSZCZENIE SZEREGU ---
@@ -50,9 +53,12 @@ def buduj_szereg_historyczny(sciezka, czas, y, regresory, jednostka):
     nazwa_czasu = df.columns[0]
 
     df[nazwa_czasu] = parsuj_kolumne_dat(df[nazwa_czasu])
+    df = df.dropna(subset=[nazwa_czasu])
 
     # Ustawianie indeksu
     df = df.sort_values(by=nazwa_czasu).set_index(nazwa_czasu)
+    if df.index.has_duplicates:
+        raise ValueError("Kolumna z czasem zawiera zduplikowane daty. Usuń duplikaty w pliku Excel.")
     df = df.asfreq({"M": "MS", "K": "QS", "R": "YS"}.get(jednostka, "MS"))
 
     # Zamiana przecinków na kropki (jeśli dane pobrały się jako tekst)

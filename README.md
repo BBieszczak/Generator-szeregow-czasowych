@@ -62,7 +62,7 @@ pytest
 ### Budowanie pliku `.exe` (opcjonalnie)
 ```bash
 pip install pyinstaller
-pyinstaller --onedir --windowed --name GeneratorSzeregowCzasowych main.py
+pyinstaller --onedir --windowed --collect-all prophet --collect-all cmdstanpy --name GeneratorSzeregowCzasowych main.py
 ```
 Po zbudowaniu w trybie `--onedir` (zalecany dla szybszego uruchamiania) w folderze `dist/GeneratorSzeregowCzasowych/` powstanie plik `.exe`. Przed wysłaniem programu na inne urządzenie umieść obok pliku `.exe` folder `pliki_do_wczytania` z danymi `.xlsx`. Foldery `szeregi_czasowe`, `wykresy` i `analizy` utworzą się automatycznie.
 

@@ -68,3 +68,16 @@ def test_wybor_kolumn_sukces(mock_excel):
             assert isinstance(df, pd.DataFrame)
             assert przyszle is None
             assert horyzont == 3
+
+
+def test_parsuj_lata_liczbowe_i_duplikaty(tmp_path):
+    plik_lata = tmp_path / "roczne.xlsx"
+    pd.DataFrame({"Rok": [2020, 2021, 2022, None], "Y": [10.0, 20.0, 30.0, None]}).to_excel(plik_lata, index=False)
+    df = buduj_szereg_historyczny(plik_lata, "A", "B", [], "R")
+    assert list(df.index.year) == [2020, 2021, 2022]
+    assert len(df) == 3
+
+    plik_dup = tmp_path / "duplikaty.xlsx"
+    pd.DataFrame({"Data": ["2024-01-01", "2024-01-01"], "Y": [10.0, 20.0]}).to_excel(plik_dup, index=False)
+    with pytest.raises(ValueError, match="zduplikowane daty"):
+        buduj_szereg_historyczny(plik_dup, "A", "B", [], "M")

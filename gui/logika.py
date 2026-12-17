@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import openpyxl
@@ -172,6 +173,17 @@ def waliduj_horyzont(wartosc: str | int) -> int:
     return horyzont
 
 
+@lru_cache(maxsize=32)
+def _ostatnia_data_z_pliku(sciezka_str: str, mtime_ns: int, kod_czasu: str) -> pd.Timestamp:
+    df_czas = pd.read_excel(sciezka_str, usecols=kod_czasu, engine="openpyxl")
+    if df_czas.empty:
+        raise ValueError("Wybrana kolumna z czasem nie zawiera żadnych wierszy.")
+    daty = parsuj_kolumne_dat(df_czas.iloc[:, 0]).dropna().sort_values()
+    if daty.empty:
+        raise ValueError("Nie udało się odczytać poprawnych dat z wybranej kolumny.")
+    return daty.iloc[-1]
+
+
 def oblicz_przyszle_daty(
     sciezka: Path,
     kolumna_czasu: str,
@@ -183,15 +195,8 @@ def oblicz_przyszle_daty(
     kod_jedn = wyodrebnij_kod_czestotliwosci(jednostka)
     horyzont_int = waliduj_horyzont(horyzont)
 
-    df_czas = pd.read_excel(sciezka, usecols=kod_czasu, engine="openpyxl")
-    if df_czas.empty:
-        raise ValueError("Wybrana kolumna z czasem nie zawiera żadnych wierszy.")
-
-    daty = parsuj_kolumne_dat(df_czas.iloc[:, 0]).dropna().sort_values()
-    if daty.empty:
-        raise ValueError("Nie udało się odczytać poprawnych dat z wybranej kolumny.")
-
-    ostatnia_data = daty.iloc[-1]
+    sciezka_abs = sciezka.resolve()
+    ostatnia_data = _ostatnia_data_z_pliku(str(sciezka_abs), sciezka_abs.stat().st_mtime_ns, kod_czasu)
     freq_kod = _MAPA_CZESTOTLIWOSCI_PANDAS[kod_jedn]
     return pd.date_range(start=ostatnia_data, periods=horyzont_int + 1, freq=freq_kod)[1:]
 
