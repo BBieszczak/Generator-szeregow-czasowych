@@ -313,6 +313,10 @@ def analizuj_zmiennosc_i_cyklicznosc(seria: pd.Series, okres: int = 12) -> dict[
     }
 
 
+def _fmt(wartosc: float) -> str:
+    return f"{wartosc:,.2f}".replace(",", " ")
+
+
 def _formatuj_zmiennosc_i_cyklicznosc(wynik: dict[str, object], wciecie: str = "   ") -> list[str]:
     if "blad" in wynik:
         return [f"{wciecie}• {wynik['blad']}"]
@@ -320,11 +324,122 @@ def _formatuj_zmiennosc_i_cyklicznosc(wynik: dict[str, object], wciecie: str = "
     cykl_str = f"{wynik['sredni_cykl']:.2f} okresów" if wynik["sredni_cykl"] is not None else "brak wyraźnego cyklu"
     fft_str = f" (FFT: {wynik['dominujacy_okres_fft']:.2f})" if wynik["dominujacy_okres_fft"] is not None else ""
     return [
-        f"{wciecie}• Średnia krocząca (okno={wynik['okno']}): start = {wynik['ma_pierwsza']:,.2f}, koniec = {wynik['ma_ostatnia']:,.2f} (min {wynik['ma_min']:,.2f}, max {wynik['ma_max']:,.2f})".replace(",", " "),
-        f"{wciecie}• Odchylenie standardowe: całościowe = {wynik['odch_std']:,.2f}, śr. kroczące = {wynik['roll_std_srednie']:,.2f} (zmienność {wynik['zmiennosc_trend']})".replace(",", " "),
+        f"{wciecie}• Średnia krocząca (okno={wynik['okno']}): start = {_fmt(wynik['ma_pierwsza'])}, koniec = {_fmt(wynik['ma_ostatnia'])} (min {_fmt(wynik['ma_min'])}, max {_fmt(wynik['ma_max'])})",
+        f"{wciecie}• Odchylenie standardowe: całościowe = {_fmt(wynik['odch_std'])}, śr. kroczące = {_fmt(wynik['roll_std_srednie'])} (zmienność {wynik['zmiennosc_trend']})",
         f"{wciecie}• Średnia cykliczność:    {cykl_str}{fft_str}",
         f"{wciecie}• Wniosek: {wynik['omowienie']}",
     ]
+
+
+def analizuj_dodatkowe_mierniki(seria: pd.Series, okres: int = 12) -> dict[str, object]:
+    """Oblicza dodatkowe mierniki rozkładu, wartości odstające (IQR) i siłę sezonowości."""
+    wartosci = pd.Series(seria, dtype=float).dropna()
+    n = len(wartosci)
+    if n < 3:
+        return {"blad": "Za mało obserwacji do dodatkowych mierników (wymagane min. 3)."}
+
+    srednia = float(wartosci.mean())
+    std = float(wartosci.std(ddof=1))
+    cv = float(abs(std / srednia) * 100.0) if abs(srednia) > 1e-12 else None
+    skosnosc = float(wartosci.skew()) if std > 0 else 0.0
+    kurtoza = float(wartosci.kurt()) if (n >= 4 and std > 0) else 0.0
+
+    q1, q3 = np.percentile(wartosci.to_numpy(), [25, 75])
+    iqr = float(q3 - q1)
+    dolny_prog, gorny_prog = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    odstajace = int(((wartosci < dolny_prog) | (wartosci > gorny_prog)).sum())
+    procent_odst = float(odstajace / n * 100.0)
+    procent_zer = float((wartosci == 0.0).mean() * 100.0)
+
+    sila_sezonowosci: float | None = None
+    if okres > 1 and n >= 2 * okres and std > 0:
+        from statsmodels.tsa.seasonal import seasonal_decompose
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            dek = seasonal_decompose(wartosci.to_numpy(), model="additive", period=okres)
+        reszty = dek.resid[~np.isnan(dek.resid)]
+        sez_res = (dek.seasonal + dek.resid)[~np.isnan(dek.resid)]
+        var_sr = float(np.var(sez_res))
+        sila_sezonowosci = max(0.0, min(1.0, 1.0 - float(np.var(reszty)) / var_sr)) if var_sr > 1e-12 else 0.0
+
+    return {
+        "cv": cv,
+        "skosnosc": skosnosc,
+        "kurtoza": kurtoza,
+        "iqr": iqr,
+        "liczba_odstajacych": odstajace,
+        "procent_odstajacych": procent_odst,
+        "procent_zer": procent_zer,
+        "sila_sezonowosci": sila_sezonowosci,
+    }
+
+
+def _formatuj_dodatkowe_mierniki(wynik: dict[str, object], wciecie: str = "   ") -> list[str]:
+    if "blad" in wynik:
+        return [f"{wciecie}• {wynik['blad']}"]
+
+    cv = wynik["cv"]
+    cv_str = f"{cv:.1f}%" if cv is not None else "nieokreślony (średnia ≈ 0)"
+    skosnosc = float(wynik["skosnosc"])  # type: ignore[arg-type]
+    opis_skos = "symetryczny" if abs(skosnosc) < 0.5 else ("prawostronnie skośny" if skosnosc > 0 else "lewostronnie skośny")
+
+    kurtoza = float(wynik["kurtoza"])  # type: ignore[arg-type]
+    opis_kurt = "ciężkie ogony (skrajne wyskoki)" if kurtoza > 1.0 else ("spłaszczony" if kurtoza < -1.0 else "zbliżony do normalnego")
+
+    sila_sez = wynik["sila_sezonowosci"]
+    if sila_sez is None:
+        sez_str = "nieobliczona (za krótki szereg lub brak okresu sezonowego)"
+    else:
+        opis_sez = "silna" if sila_sez >= 0.60 else ("umiarkowana" if sila_sez >= 0.30 else "słaba / brak")
+        sez_str = f"{sila_sez:.3f} ({opis_sez})"
+
+    return [
+        f"{wciecie}• Współczynnik zmienności (CV): {cv_str} | IQR = {wynik['iqr']:,.2f}".replace(",", " "),
+        f"{wciecie}• Skośność: {skosnosc:+.3f} ({opis_skos}) | Kurtoza: {kurtoza:+.3f} ({opis_kurt})",
+        f"{wciecie}• Wartości odstające (IQR): {wynik['liczba_odstajacych']} ({wynik['procent_odstajacych']:.1f}%) | Udział zer: {wynik['procent_zer']:.1f}%",
+        f"{wciecie}• Siła sezonowości (F_s):   {sez_str}",
+    ]
+
+
+def _zbuduj_rekomendacje(
+    n: int,
+    stacj: dict[str, object],
+    autokor: dict[str, object],
+    trend: dict[str, object],
+    dodatkowe: dict[str, object],
+) -> list[str]:
+    modele: list[str] = []
+    uwagi: list[str] = []
+
+    if float(dodatkowe.get("procent_zer", 0.0) or 0.0) >= 20.0:
+        modele.append("CROSTON")
+        uwagi.append("duży udział zer (szereg przerywany)")
+
+    sila_sez = dodatkowe.get("sila_sezonowosci")
+    if isinstance(sila_sez, float) and sila_sez >= 0.35:
+        modele.extend(["SARIMA", "PROPHET", "STLS", "BTST"])
+        uwagi.append("wyraźna sezonowość")
+
+    if trend.get("sila") in ("silny", "umiarkowany") or stacj.get("werdykt") == "niestacjonarny":
+        modele.extend(["ARIMA", "ETS", "THETA"])
+        uwagi.append("trend / niestacjonarność")
+
+    if n >= 60 and autokor.get("jest_autokorelacja"):
+        modele.extend(["XG_BOOST", "LSTM", "GRU"])
+
+    if not modele:
+        modele = ["ETS", "THETA", "ARIMA"]
+        uwagi.append("brak silnego trendu i sezonowości — zalecane proste modele")
+
+    unikalne = list(dict.fromkeys(modele))
+    linie = [
+        f"   • Główne cechy:        {', '.join(uwagi)}.",
+        f"   • Sugerowane modele:   {', '.join(unikalne[:5])}",
+    ]
+    if float(dodatkowe.get("procent_odstajacych", 0.0) or 0.0) >= 5.0:
+        linie.append("   • Uwaga na odstające:  w danych występują wartości odstające — warto rozważyć PROPHET, XG_BOOST lub GAMLSS.")
+    return linie
 
 
 def analizuj_szereg(
@@ -337,6 +452,12 @@ def analizuj_szereg(
     nazwa_y = str(df.columns[0])
     nazwa_czest, okres = _OKRESY_SEZONOWE.get(jednostka.upper(), ("Miesięczna", 12))
 
+    stacj = sprawdz_stacjonarnosc(y)
+    autokor = sprawdz_autokorelacje(y, okres=okres)
+    trend = analizuj_trend(y)
+    zmiennosc = analizuj_zmiennosc_i_cyklicznosc(y, okres=okres)
+    dodatkowe = analizuj_dodatkowe_mierniki(y, okres=okres)
+
     linie = [
         f"=== ANALIZA SZEREGU CZASOWEGO: {nazwa_y} ===",
         "",
@@ -348,22 +469,28 @@ def analizuj_szereg(
         f"   • Średnia / Mediana:  {y.mean():,.2f} / {y.median():,.2f}".replace(",", " "),
         "",
         "2. Stacjonarność (ADF i KPSS, α = 0.05)",
-        *_formatuj_stacjonarnosc(sprawdz_stacjonarnosc(y)),
+        *_formatuj_stacjonarnosc(stacj),
         "",
         "3. Autokorelacja (ACF, PACF i Test Ljunga-Boxa, α = 0.05)",
-        *_formatuj_autokorelacje(sprawdz_autokorelacje(y, okres=okres)),
+        *_formatuj_autokorelacje(autokor),
         "",
         "4. Dekompozycja trendu (wielomiany stopnia 1–4 i R²)",
-        *_formatuj_trend(analizuj_trend(y)),
+        *_formatuj_trend(trend),
         "",
         "5. Średnia krocząca, odchylenie standardowe i cykliczność",
-        *_formatuj_zmiennosc_i_cyklicznosc(analizuj_zmiennosc_i_cyklicznosc(y, okres=okres)),
+        *_formatuj_zmiennosc_i_cyklicznosc(zmiennosc),
+        "",
+        "6. Dodatkowe mierniki (rozkład, sezonowość, odstające)",
+        *_formatuj_dodatkowe_mierniki(dodatkowe),
+        "",
+        "7. Podsumowanie i podpowiedź wyboru modelu",
+        *_zbuduj_rekomendacje(len(y), stacj, autokor, trend, dodatkowe),
     ]
 
     if wynik_prognozy is not None:
         nazwa_modelu, prognoza = wynik_prognozy
         reszty = (y - prognoza.reindex(df.index)).dropna()
-        linie.extend(["", f"6. Analiza po prognozie — reszty modelu {nazwa_modelu}"])
+        linie.extend(["", f"8. Analiza po prognozie — reszty modelu {nazwa_modelu}"])
         if reszty.empty:
             linie.append("   • Brak wspólnych obserwacji do wyznaczenia reszt modelu.")
         else:

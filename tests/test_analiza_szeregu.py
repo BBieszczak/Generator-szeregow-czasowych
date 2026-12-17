@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 
 from pliki_operacje.analiza_szeregu import (
+    analizuj_dodatkowe_mierniki,
     analizuj_szereg,
     analizuj_trend,
     analizuj_zmiennosc_i_cyklicznosc,
@@ -106,6 +107,30 @@ def test_zmiennosc_i_cyklicznosc_przypadki_brzegowe():
     assert wynik_lin["sredni_cykl"] is None
 
 
+def test_dodatkowe_mierniki_sezonowosc_i_odstajace():
+    t = np.arange(48, dtype=float)
+    dane = 100.0 + 25.0 * np.sin(2 * np.pi * t / 12.0)
+    dane[10] = 400.0  # wyraźna wartość odstająca
+
+    wynik = analizuj_dodatkowe_mierniki(pd.Series(dane), okres=12)
+    assert "blad" not in wynik
+    assert wynik["cv"] is not None and wynik["cv"] > 0
+    assert wynik["liczba_odstajacych"] >= 1
+    assert wynik["sila_sezonowosci"] is not None and wynik["sila_sezonowosci"] > 0.3
+
+    assert "Za mało obserwacji" in analizuj_dodatkowe_mierniki(pd.Series([1.0, 2.0]))["blad"]
+
+
+def test_rekomendacja_croston_dla_zer():
+    daty = pd.date_range("2024-01-01", periods=24, freq="MS")
+    wartosci = [0.0 if i % 2 == 0 else float(10 + i) for i in range(24)]
+    df = pd.DataFrame({"Popyt": wartosci}, index=daty)
+
+    raport = analizuj_szereg(df, "M")
+    assert "CROSTON" in raport
+    assert "Udział zer: 50.0%" in raport
+
+
 def test_analizuj_szereg_przed_prognoza():
     daty = pd.date_range("2024-01-01", periods=24, freq="MS")
     df = pd.DataFrame({"Sprzedaz": np.linspace(100.0, 200.0, 24)}, index=daty)
@@ -127,6 +152,10 @@ def test_analizuj_szereg_przed_prognoza():
     assert "Średnia krocząca" in raport
     assert "Odchylenie standardowe:" in raport
     assert "Średnia cykliczność:" in raport
+    assert "Współczynnik zmienności (CV):" in raport
+    assert "Skośność:" in raport
+    assert "Siła sezonowości (F_s):" in raport
+    assert "Sugerowane modele:" in raport
     assert "Wniosek:" in raport
     assert "Analiza po prognozie" not in raport
 
