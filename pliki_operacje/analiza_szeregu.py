@@ -12,6 +12,12 @@ _OKRESY_SEZONOWE: dict[str, tuple[str, int]] = {
 }
 
 _MIN_OBS_STACJONARNOSC = 6
+_NAZWY_STOPNI_TRENDU: dict[int, str] = {
+    1: "liniowy (st. 1)",
+    2: "kwadratowy (st. 2)",
+    3: "sześcienny (st. 3)",
+    4: "4. stopnia (st. 4)",
+}
 
 
 def okres_sezonowy(jednostka: str) -> int:
@@ -161,6 +167,81 @@ def _formatuj_autokorelacje(
     ]
 
 
+def analizuj_trend(seria: pd.Series) -> dict[str, object]:
+    """Dopasowuje trendy wielomianowe stopnia 1–4 i wyznacza R² oraz omówienie."""
+    wartosci = pd.Series(seria, dtype=float).dropna().to_numpy()
+    n = len(wartosci)
+    if n < 2:
+        return {"blad": "Za mało obserwacji do wyznaczenia trendu (wymagane min. 2)."}
+
+    ss_tot = float(np.sum((wartosci - wartosci.mean()) ** 2))
+    if ss_tot == 0.0:
+        return {"blad": "Szereg ma stałą wartość — nie można wyznaczyć trendu ani R²."}
+
+    t = np.arange(n, dtype=float)
+    t_norm = (t - t.mean()) / (t.std() or 1.0)
+    nachylenie = float(np.polyfit(t, wartosci, 1)[0])
+
+    r2_stopnie: dict[int, float] = {}
+    for stopien in (1, 2, 3, 4):
+        if n <= stopien:
+            continue
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            wsp = np.polyfit(t_norm, wartosci, stopien)
+        pred = np.polyval(wsp, t_norm)
+        ss_res = float(np.sum((wartosci - pred) ** 2))
+        r2_stopnie[stopien] = max(0.0, min(1.0, 1.0 - ss_res / ss_tot))
+
+    najlepszy = 1
+    for stopien in (2, 3, 4):
+        if stopien in r2_stopnie and r2_stopnie[stopien] - r2_stopnie[najlepszy] >= 0.02:
+            najlepszy = stopien
+
+    naj_r2 = r2_stopnie[najlepszy]
+    kierunek = "rosnący" if nachylenie > 0 else ("malejący" if nachylenie < 0 else "płaski")
+    if naj_r2 >= 0.75:
+        sila = "silny"
+    elif naj_r2 >= 0.40:
+        sila = "umiarkowany"
+    elif naj_r2 >= 0.15:
+        sila = "słaby"
+    else:
+        sila = "brak wyraźnego"
+
+    if sila == "brak wyraźnego":
+        omowienie = "Brak wyraźnego trendu wielomianowego (R² < 0.15) — dominują wahania krótkookresowe lub szum."
+    else:
+        omowienie = (
+            f"Wykryto {sila} trend {kierunek} (najlepiej i najprościej opisuje go trend "
+            f"{_NAZWY_STOPNI_TRENDU[najlepszy]}, R² = {naj_r2:.4f})."
+        )
+
+    return {
+        "nachylenie": nachylenie,
+        "kierunek": kierunek,
+        "r2": r2_stopnie,
+        "najlepszy_stopien": najlepszy,
+        "sila": sila,
+        "omowienie": omowienie,
+    }
+
+
+def _formatuj_trend(wynik: dict[str, object], wciecie: str = "   ") -> list[str]:
+    if "blad" in wynik:
+        return [f"{wciecie}• {wynik['blad']}"]
+
+    r2_dict: dict[int, float] = wynik["r2"]  # type: ignore[assignment]
+    linie = [f"{wciecie}• Kierunek liniowy: {wynik['kierunek']} (nachylenie: {wynik['nachylenie']:+.4f} / okres)"]
+    for stopien in (1, 2, 3, 4):
+        if stopien in r2_dict:
+            linie.append(f"{wciecie}• Trend {_NAZWY_STOPNI_TRENDU[stopien]:<20} R² = {r2_dict[stopien]:.4f}")
+        else:
+            linie.append(f"{wciecie}• Trend {_NAZWY_STOPNI_TRENDU[stopien]:<20} za mało obserwacji")
+    linie.append(f"{wciecie}• Wniosek: {wynik['omowienie']}")
+    return linie
+
+
 def analizuj_szereg(
     df: pd.DataFrame,
     jednostka: str,
@@ -186,12 +267,15 @@ def analizuj_szereg(
         "",
         "3. Autokorelacja (ACF, PACF i Test Ljunga-Boxa, α = 0.05)",
         *_formatuj_autokorelacje(sprawdz_autokorelacje(y, okres=okres)),
+        "",
+        "4. Dekompozycja trendu (wielomiany stopnia 1–4 i R²)",
+        *_formatuj_trend(analizuj_trend(y)),
     ]
 
     if wynik_prognozy is not None:
         nazwa_modelu, prognoza = wynik_prognozy
         reszty = (y - prognoza.reindex(df.index)).dropna()
-        linie.extend(["", f"4. Analiza po prognozie — reszty modelu {nazwa_modelu}"])
+        linie.extend(["", f"5. Analiza po prognozie — reszty modelu {nazwa_modelu}"])
         if reszty.empty:
             linie.append("   • Brak wspólnych obserwacji do wyznaczenia reszt modelu.")
         else:

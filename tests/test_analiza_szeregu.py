@@ -3,6 +3,7 @@ import pandas as pd
 
 from pliki_operacje.analiza_szeregu import (
     analizuj_szereg,
+    analizuj_trend,
     okres_sezonowy,
     sprawdz_autokorelacje,
     sprawdz_stacjonarnosc,
@@ -65,6 +66,26 @@ def test_autokorelacja_przypadki_brzegowe():
     assert "stałą wartość" in sprawdz_autokorelacje(pd.Series([4.0] * 10))["blad"]
 
 
+def test_trend_liniowy_i_kwadratowy():
+    t = np.arange(30, dtype=float)
+    wynik_lin = analizuj_trend(pd.Series(10.0 + 2.5 * t))
+    assert "blad" not in wynik_lin
+    assert wynik_lin["kierunek"] == "rosnący"
+    assert wynik_lin["najlepszy_stopien"] == 1
+    assert wynik_lin["r2"][1] > 0.999
+
+    wynik_kw = analizuj_trend(pd.Series((t - 15.0) ** 2))
+    assert "blad" not in wynik_kw
+    assert wynik_kw["r2"][2] > 0.999
+    assert wynik_kw["r2"][2] > wynik_kw["r2"][1] + 0.5
+    assert wynik_kw["najlepszy_stopien"] == 2
+
+
+def test_trend_przypadki_brzegowe():
+    assert "Za mało obserwacji" in analizuj_trend(pd.Series([1.0]))["blad"]
+    assert "stałą wartość" in analizuj_trend(pd.Series([7.0] * 10))["blad"]
+
+
 def test_analizuj_szereg_przed_prognoza():
     daty = pd.date_range("2024-01-01", periods=24, freq="MS")
     df = pd.DataFrame({"Sprzedaz": np.linspace(100.0, 200.0, 24)}, index=daty)
@@ -78,6 +99,11 @@ def test_analizuj_szereg_przed_prognoza():
     assert "Test Ljunga-Boxa" in raport
     assert "ACF (pierwsze opóźnienia):" in raport
     assert "PACF (pierwsze opóźnienia):" in raport
+    assert "Dekompozycja trendu" in raport
+    assert "liniowy (st. 1)" in raport
+    assert "kwadratowy (st. 2)" in raport
+    assert "sześcienny (st. 3)" in raport
+    assert "4. stopnia (st. 4)" in raport
     assert "Wniosek:" in raport
     assert "Analiza po prognozie" not in raport
 
