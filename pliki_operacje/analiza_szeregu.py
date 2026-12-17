@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 
@@ -9,10 +11,154 @@ _OKRESY_SEZONOWE: dict[str, tuple[str, int]] = {
     "R": ("Roczna", 1),
 }
 
+_MIN_OBS_STACJONARNOSC = 6
+
 
 def okres_sezonowy(jednostka: str) -> int:
     """Zwraca domyślny okres sezonowy dla częstotliwości M/K/R."""
     return _OKRESY_SEZONOWE.get(jednostka.upper(), ("Miesięczna", 12))[1]
+
+
+def sprawdz_stacjonarnosc(seria: pd.Series, alfa: float = 0.05) -> dict[str, object]:
+    """Przeprowadza testy ADF i KPSS oraz zwraca wyniki wraz ze słownym omówieniem."""
+    wartosci = pd.Series(seria, dtype=float).dropna()
+    if len(wartosci) < _MIN_OBS_STACJONARNOSC:
+        return {"blad": f"Za mało obserwacji do testów ADF/KPSS (wymagane min. {_MIN_OBS_STACJONARNOSC})."}
+    if wartosci.nunique() <= 1:
+        return {"blad": "Szereg ma stałą wartość (zerowa wariancja) — nie można policzyć testów ADF/KPSS."}
+
+    from statsmodels.tsa.stattools import adfuller, kpss
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        adf_stat, adf_p, adf_lags, *_ = adfuller(wartosci, autolag="AIC")
+        kpss_stat, kpss_p, kpss_lags, _ = kpss(wartosci, regression="c", nlags="auto")
+
+    adf_stacj = bool(adf_p < alfa)
+    kpss_stacj = bool(kpss_p >= alfa)
+
+    if adf_stacj and kpss_stacj:
+        werdykt = "stacjonarny"
+        omowienie = "Oba testy (ADF i KPSS) wskazują na stacjonarność — średnia i zmienność są stabilne w czasie."
+    elif not adf_stacj and not kpss_stacj:
+        werdykt = "niestacjonarny"
+        omowienie = "Oba testy wskazują na niestacjonarność — występuje trend lub zmienna średnia (warto różnicować)."
+    elif adf_stacj and not kpss_stacj:
+        werdykt = "stacjonarny wokół trendu"
+        omowienie = "ADF wskazuje stacjonarność, a KPSS ją odrzuca — prawdopodobna stacjonarność wokół trendu."
+    else:
+        werdykt = "niejednoznaczny"
+        omowienie = "KPSS nie odrzuca stacjonarności, ale ADF jej nie potwierdza — możliwa słaba stacjonarność lub mała próba."
+
+    return {
+        "adf_stat": float(adf_stat),
+        "adf_p": float(adf_p),
+        "adf_lags": int(adf_lags),
+        "adf_stacjonarny": adf_stacj,
+        "kpss_stat": float(kpss_stat),
+        "kpss_p": float(kpss_p),
+        "kpss_lags": int(kpss_lags),
+        "kpss_stacjonarny": kpss_stacj,
+        "werdykt": werdykt,
+        "omowienie": omowienie,
+    }
+
+
+def _formatuj_stacjonarnosc(wynik: dict[str, object], wciecie: str = "   ") -> list[str]:
+    if "blad" in wynik:
+        return [f"{wciecie}• {wynik['blad']}"]
+
+    adf_opis = "stacjonarny (p < 0.05)" if wynik["adf_stacjonarny"] else "niestacjonarny (p >= 0.05)"
+    kpss_opis = "stacjonarny (p >= 0.05)" if wynik["kpss_stacjonarny"] else "niestacjonarny (p < 0.05)"
+    return [
+        f"{wciecie}• Test ADF:  statystyka = {wynik['adf_stat']:.4f}, p = {wynik['adf_p']:.4f} (lags={wynik['adf_lags']}) → {adf_opis}",
+        f"{wciecie}• Test KPSS: statystyka = {wynik['kpss_stat']:.4f}, p = {wynik['kpss_p']:.4f} (lags={wynik['kpss_lags']}) → {kpss_opis}",
+        f"{wciecie}• Wniosek:   szereg {wynik['werdykt']}. {wynik['omowienie']}",
+    ]
+
+
+def sprawdz_autokorelacje(seria: pd.Series, okres: int = 12, alfa: float = 0.05) -> dict[str, object]:
+    """Oblicza ACF, PACF oraz test Ljunga-Boxa wraz ze słownym omówieniem."""
+    wartosci = pd.Series(seria, dtype=float).dropna()
+    n = len(wartosci)
+    if n < 4:
+        return {"blad": "Za mało obserwacji do analizy autokorelacji (wymagane min. 4)."}
+    if wartosci.nunique() <= 1:
+        return {"blad": "Szereg ma stałą wartość — nie można policzyć ACF, PACF ani testu Ljunga-Boxa."}
+
+    from statsmodels.stats.diagnostic import acorr_ljungbox
+    from statsmodels.tsa.stattools import acf, pacf
+
+    max_lag = max(1, min(max(okres, 6), n // 2 - 1))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        acf_vals = acf(wartosci, nlags=max_lag, fft=False)
+        pacf_vals = pacf(wartosci, nlags=max_lag, method="ywm")
+        lb = acorr_ljungbox(wartosci, lags=[max_lag], return_df=True)
+
+    prog = float(1.96 / np.sqrt(n))
+    acf_lags = {lag: float(acf_vals[lag]) for lag in range(1, max_lag + 1)}
+    pacf_lags = {lag: float(pacf_vals[lag]) for lag in range(1, max_lag + 1)}
+    istotne_acf = [lag for lag, val in acf_lags.items() if abs(val) > prog]
+    istotne_pacf = [lag for lag, val in pacf_lags.items() if abs(val) > prog]
+
+    lb_stat = float(lb["lb_stat"].iloc[0])
+    lb_p = float(lb["lb_pvalue"].iloc[0])
+    jest_autokorelacja = bool(lb_p < alfa)
+
+    return {
+        "max_lag": max_lag,
+        "prog_istotnosci": prog,
+        "acf": acf_lags,
+        "pacf": pacf_lags,
+        "istotne_acf": istotne_acf,
+        "istotne_pacf": istotne_pacf,
+        "lb_stat": lb_stat,
+        "lb_p": lb_p,
+        "jest_autokorelacja": jest_autokorelacja,
+    }
+
+
+def _formatuj_lagi(wartosci_lagow: dict[int, float], limit: int = 6) -> str:
+    wybrane = list(wartosci_lagow.items())[:limit]
+    return ", ".join(f"lag {lag}: {val:+.3f}" for lag, val in wybrane)
+
+
+def _formatuj_autokorelacje(
+    wynik: dict[str, object],
+    dla_reszt: bool = False,
+    wciecie: str = "   ",
+) -> list[str]:
+    if "blad" in wynik:
+        return [f"{wciecie}• {wynik['blad']}"]
+
+    acf_dict: dict[int, float] = wynik["acf"]  # type: ignore[assignment]
+    pacf_dict: dict[int, float] = wynik["pacf"]  # type: ignore[assignment]
+    ist_acf = wynik["istotne_acf"] or "brak"
+    ist_pacf = wynik["istotne_pacf"] or "brak"
+    lb_status = "istotna autokorelacja (p < 0.05)" if wynik["jest_autokorelacja"] else "brak istotnej autokorelacji (p >= 0.05)"
+
+    if dla_reszt:
+        omowienie = (
+            "W resztach pozostała istotna autokorelacja — model nie wychwycił całej struktury danych."
+            if wynik["jest_autokorelacja"]
+            else "Reszty nie wykazują istotnej autokorelacji (zbliżone do białego szumu — dobre dopasowanie)."
+        )
+    else:
+        omowienie = (
+            "Występuje istotna zależność czasowa (dane dobrze nadają się do modeli autoregresyjnych, np. ARIMA/SARIMA)."
+            if wynik["jest_autokorelacja"]
+            else "Brak wyraźnej autokorelacji — szereg przypomina biały szum, prognozowanie może być trudne."
+        )
+
+    return [
+        f"{wciecie}• Autokorelacja (lag 1): ACF(1) = {acf_dict[1]:+.4f}, PACF(1) = {pacf_dict[1]:+.4f} (próg ±{wynik['prog_istotnosci']:.3f})",
+        f"{wciecie}• ACF (pierwsze opóźnienia):  {_formatuj_lagi(acf_dict)}",
+        f"{wciecie}• PACF (pierwsze opóźnienia): {_formatuj_lagi(pacf_dict)}",
+        f"{wciecie}• Istotne opóźnienia: ACF={ist_acf}, PACF={ist_pacf}",
+        f"{wciecie}• Test Ljunga-Boxa (lag={wynik['max_lag']}): statystyka = {wynik['lb_stat']:.4f}, p = {wynik['lb_p']:.4f} → {lb_status}",
+        f"{wciecie}• Wniosek: {omowienie}",
+    ]
 
 
 def analizuj_szereg(
@@ -29,17 +175,23 @@ def analizuj_szereg(
         f"=== ANALIZA SZEREGU CZASOWEGO: {nazwa_y} ===",
         "",
         "1. Podstawowe informacje o danych",
-        f"   • Liczba obserwacji: {len(y)}",
-        f"   • Zakres dat:        {df.index[0].date()} – {df.index[-1].date()}",
-        f"   • Częstotliwość:     {nazwa_czest} (okres sezonowy s = {okres})",
+        f"   • Liczba obserwacji:  {len(y)}",
+        f"   • Zakres dat:         {df.index[0].date()} – {df.index[-1].date()}",
+        f"   • Częstotliwość:      {nazwa_czest} (okres sezonowy s = {okres})",
         f"   • Minimum / Maksimum: {y.min():,.2f} / {y.max():,.2f}".replace(",", " "),
         f"   • Średnia / Mediana:  {y.mean():,.2f} / {y.median():,.2f}".replace(",", " "),
+        "",
+        "2. Stacjonarność (ADF i KPSS, α = 0.05)",
+        *_formatuj_stacjonarnosc(sprawdz_stacjonarnosc(y)),
+        "",
+        "3. Autokorelacja (ACF, PACF i Test Ljunga-Boxa, α = 0.05)",
+        *_formatuj_autokorelacje(sprawdz_autokorelacje(y, okres=okres)),
     ]
 
     if wynik_prognozy is not None:
         nazwa_modelu, prognoza = wynik_prognozy
         reszty = (y - prognoza.reindex(df.index)).dropna()
-        linie.extend(["", f"2. Analiza po prognozie — reszty modelu {nazwa_modelu}"])
+        linie.extend(["", f"4. Analiza po prognozie — reszty modelu {nazwa_modelu}"])
         if reszty.empty:
             linie.append("   • Brak wspólnych obserwacji do wyznaczenia reszt modelu.")
         else:
@@ -47,11 +199,15 @@ def analizuj_szereg(
             mae = float(reszty.abs().mean())
             rmse = float(np.sqrt((reszty ** 2).mean()))
             linie.extend([
-                f"   • Liczba reszt:            {len(reszty)}",
-                f"   • Średnia reszt:           {reszty.mean():.4f}",
-                f"   • Odchylenie std. reszt:   {odch:.4f}",
+                f"   • Liczba reszt:             {len(reszty)}",
+                f"   • Średnia reszt:            {reszty.mean():.4f}",
+                f"   • Odchylenie std. reszt:    {odch:.4f}",
                 f"   • MAE (średni błąd bezwz.): {mae:.4f}",
-                f"   • RMSE (pierwiastek MSE):  {rmse:.4f}",
+                f"   • RMSE (pierwiastek MSE):   {rmse:.4f}",
+                "   Stacjonarność reszt (ADF i KPSS):",
+                *_formatuj_stacjonarnosc(sprawdz_stacjonarnosc(reszty), wciecie="     "),
+                "   Autokorelacja reszt (ACF, PACF i Ljung-Box):",
+                *_formatuj_autokorelacje(sprawdz_autokorelacje(reszty, okres=okres), dla_reszt=True, wciecie="     "),
             ])
     else:
         linie.extend([

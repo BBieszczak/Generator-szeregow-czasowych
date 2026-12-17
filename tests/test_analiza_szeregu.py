@@ -1,6 +1,12 @@
+import numpy as np
 import pandas as pd
 
-from pliki_operacje.analiza_szeregu import analizuj_szereg, okres_sezonowy
+from pliki_operacje.analiza_szeregu import (
+    analizuj_szereg,
+    okres_sezonowy,
+    sprawdz_autokorelacje,
+    sprawdz_stacjonarnosc,
+)
 
 
 def test_okres_sezonowy():
@@ -9,25 +15,86 @@ def test_okres_sezonowy():
     assert okres_sezonowy("R") == 1
 
 
+def test_stacjonarnosc_szereg_stacjonarny():
+    rng = np.random.default_rng(42)
+    seria = pd.Series(rng.normal(0.0, 1.0, size=80))
+
+    wynik = sprawdz_stacjonarnosc(seria)
+    assert "blad" not in wynik
+    assert wynik["adf_stacjonarny"] is True
+    assert wynik["kpss_stacjonarny"] is True
+    assert wynik["werdykt"] == "stacjonarny"
+
+
+def test_stacjonarnosc_szereg_niestacjonarny():
+    rng = np.random.default_rng(42)
+    seria = pd.Series(np.cumsum(rng.normal(0.5, 1.0, size=80)))
+
+    wynik = sprawdz_stacjonarnosc(seria)
+    assert "blad" not in wynik
+    assert wynik["adf_stacjonarny"] is False
+    assert wynik["kpss_stacjonarny"] is False
+    assert wynik["werdykt"] == "niestacjonarny"
+
+
+def test_stacjonarnosc_przypadki_brzegowe():
+    assert "Za mało obserwacji" in sprawdz_stacjonarnosc(pd.Series([1.0, 2.0, 3.0]))["blad"]
+    assert "stałą wartość" in sprawdz_stacjonarnosc(pd.Series([5.0] * 10))["blad"]
+
+
+def test_autokorelacja_szereg_zalezny_i_bialy_szum():
+    rng = np.random.default_rng(42)
+    szum = pd.Series(rng.normal(0.0, 1.0, size=100))
+    wynik_szum = sprawdz_autokorelacje(szum, okres=12)
+    assert "blad" not in wynik_szum
+    assert wynik_szum["jest_autokorelacja"] is False
+
+    # Silny proces AR(1): y_t = 0.85 * y_{t-1} + eps_t
+    ar = [0.0]
+    for eps in rng.normal(0.0, 1.0, size=100):
+        ar.append(0.85 * ar[-1] + eps)
+    wynik_ar = sprawdz_autokorelacje(pd.Series(ar), okres=12)
+    assert "blad" not in wynik_ar
+    assert wynik_ar["jest_autokorelacja"] is True
+    assert 1 in wynik_ar["istotne_acf"]
+    assert 1 in wynik_ar["istotne_pacf"]
+
+
+def test_autokorelacja_przypadki_brzegowe():
+    assert "Za mało obserwacji" in sprawdz_autokorelacje(pd.Series([1.0, 2.0, 3.0]))["blad"]
+    assert "stałą wartość" in sprawdz_autokorelacje(pd.Series([4.0] * 10))["blad"]
+
+
 def test_analizuj_szereg_przed_prognoza():
-    daty = pd.date_range("2024-01-01", periods=4, freq="MS")
-    df = pd.DataFrame({"Sprzedaz": [100.0, 120.0, 110.0, 130.0]}, index=daty)
+    daty = pd.date_range("2024-01-01", periods=24, freq="MS")
+    df = pd.DataFrame({"Sprzedaz": np.linspace(100.0, 200.0, 24)}, index=daty)
 
     raport = analizuj_szereg(df, "M")
     assert "Sprzedaz" in raport
-    assert "Liczba obserwacji: 4" in raport
+    assert "Liczba obserwacji:  24" in raport
     assert "okres sezonowy s = 12" in raport
+    assert "Test ADF:" in raport
+    assert "Test KPSS:" in raport
+    assert "Test Ljunga-Boxa" in raport
+    assert "ACF (pierwsze opóźnienia):" in raport
+    assert "PACF (pierwsze opóźnienia):" in raport
+    assert "Wniosek:" in raport
     assert "Analiza po prognozie" not in raport
 
 
 def test_analizuj_szereg_po_prognozie():
-    daty = pd.date_range("2024-01-01", periods=4, freq="MS")
-    df = pd.DataFrame({"Sprzedaz": [100.0, 120.0, 110.0, 130.0]}, index=daty)
-    daty_pelne = pd.date_range("2024-01-01", periods=6, freq="MS")
-    prognoza = pd.Series([102.0, 118.0, 112.0, 128.0, 135.0, 140.0], index=daty_pelne)
+    rng = np.random.default_rng(7)
+    daty = pd.date_range("2024-01-01", periods=24, freq="MS")
+    y = np.linspace(100.0, 150.0, 24) + rng.normal(0, 1.0, 24)
+    df = pd.DataFrame({"Sprzedaz": y}, index=daty)
+
+    daty_pelne = pd.date_range("2024-01-01", periods=26, freq="MS")
+    prognoza = pd.Series(np.concatenate([np.linspace(100.0, 150.0, 24), [152.0, 154.0]]), index=daty_pelne)
 
     raport = analizuj_szereg(df, "M", wynik_prognozy=("ARIMA", prognoza))
     assert "Analiza po prognozie — reszty modelu ARIMA" in raport
-    assert "Liczba reszt:            4" in raport
+    assert "Liczba reszt:             24" in raport
+    assert "Stacjonarność reszt (ADF i KPSS):" in raport
+    assert "Autokorelacja reszt (ACF, PACF i Ljung-Box):" in raport
     assert "MAE" in raport
     assert "RMSE" in raport
