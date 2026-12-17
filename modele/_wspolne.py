@@ -12,6 +12,22 @@ def _przyszle_daty(df: pd.DataFrame, horyzont: int) -> pd.DatetimeIndex:
     return pd.date_range(start=df.index[-1], periods=horyzont + 1, freq=df.index.freq)[1:]
 
 
+def zloz_prognoze_statsmodels(dopasowany_model, df: pd.DataFrame, horyzont: int, exog_fut=None) -> pd.Series:
+    """Łączy predykcję historyczną, prognozę przyszłą i natywny 95% przedział predykcji statsmodels."""
+    import pandas as pd
+
+    prog_hist = dopasowany_model.predict(start=df.index[0], end=df.index[-1])
+    wynik_fut = dopasowany_model.get_forecast(steps=horyzont, exog=exog_fut)
+    pelna = pd.concat([prog_hist, wynik_fut.predicted_mean])
+    ci = wynik_fut.conf_int(alpha=0.05)
+    idx = wynik_fut.predicted_mean.index
+    pelna.attrs["przedzial_ufnosci"] = (
+        pd.Series(ci.iloc[:, 0].to_numpy(dtype=float), index=idx, name="Dolna granica (95%)"),
+        pd.Series(ci.iloc[:, 1].to_numpy(dtype=float), index=idx, name="Górna granica (95%)"),
+    )
+    return pelna
+
+
 def trenuj_i_prognozuj_torch(
     df: pd.DataFrame,
     df_przyszle: pd.DataFrame | None,

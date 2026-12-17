@@ -1,4 +1,3 @@
-import numpy as np
 import pandas as pd
 from tbats import TBATS
 
@@ -7,13 +6,15 @@ def prognozuj_btst(df: pd.DataFrame, df_przyszle: pd.DataFrame | None, horyzont:
     print("\n--- Trenowanie modelu BATS/TBATS ---")
     y = df.iloc[:, 0].to_numpy(dtype=float)
 
-    estimator = TBATS(use_arma_errors=False, use_box_cox=False)
+    okres = 12 if len(y) >= 24 else (4 if len(y) >= 8 else None)
+    estimator = TBATS(
+        seasonal_periods=[okres] if okres else None,
+        use_arma_errors=False,
+        use_box_cox=False,
+    )
     fitted = estimator.fit(y)
 
     przyszle_daty = pd.date_range(start=df.index[-1], periods=horyzont + 1, freq=df.index.freq)[1:]
-
     prognoza_hist = pd.Series(fitted.y_hat, index=df.index)
     prognoza_przyszlosc = pd.Series(fitted.forecast(steps=horyzont), index=przyszle_daty)
-
-    pelna_prognoza = pd.concat([prognoza_hist, prognoza_przyszlosc])
-    return pelna_prognoza
+    return pd.concat([prognoza_hist, prognoza_przyszlosc])

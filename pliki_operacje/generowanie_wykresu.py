@@ -33,16 +33,14 @@ def zapisz_wykres(
         dolna, gorna = przedzial_ufnosci
         if not dolna.empty and not gorna.empty:
             proc = dolna.name.split("(")[-1].rstrip(")") if "(" in dolna.name else "95%"
-            plt.fill_between(
-                dolna.index,
-                dolna,
-                gorna,
-                color="#2E8B57",
-                alpha=0.2,
-                label=f"Przedział ufności ({proc})",
-            )
-            plt.plot(dolna.index, dolna, color="#2E8B57", linestyle=":", linewidth=1.2, alpha=0.6)
-            plt.plot(gorna.index, gorna, color="#2E8B57", linestyle=":", linewidth=1.2, alpha=0.6)
+            ostatnia_data = df.index[-1]
+            punkt_start = float(prognoza.loc[ostatnia_data]) if ostatnia_data in prognoza.index else float(df[nazwa_y].iloc[-1])
+            indeks_ci = pd.Index([ostatnia_data]).append(dolna.index)
+            d_wykres = [punkt_start, *dolna.to_numpy(dtype=float)]
+            g_wykres = [punkt_start, *gorna.to_numpy(dtype=float)]
+            plt.fill_between(indeks_ci, d_wykres, g_wykres, color="#2E8B57", alpha=0.2, label=f"Przedział ufności ({proc})")
+            plt.plot(indeks_ci, d_wykres, color="#2E8B57", linestyle=":", linewidth=1.2, alpha=0.6)
+            plt.plot(indeks_ci, g_wykres, color="#2E8B57", linestyle=":", linewidth=1.2, alpha=0.6)
 
     # Formatowanie wykresu
     plt.title(f"Porównanie: {nazwa_modelu} (Prognoza na {horyzont} okresów)")

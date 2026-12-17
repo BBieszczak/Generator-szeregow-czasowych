@@ -131,6 +131,26 @@ def test_rekomendacja_croston_dla_zer():
     assert "CROSTON" in raport
     assert "Udział zer: 50.0%" in raport
 
+    # Szereg z zerami i wartościami ujemnymi nie powinien dostawać CROSTON
+    df_uj = pd.DataFrame({"Saldo": [0.0 if i % 2 == 0 else float(i - 10) for i in range(24)]}, index=daty)
+    assert "CROSTON" not in analizuj_szereg(df_uj, "M")
+
+
+def test_rekomendacja_sezonowosc_i_trend_nieliniowy():
+    daty = pd.date_range("2020-01-01", periods=72, freq="MS")
+    t = np.arange(72, dtype=float)
+    df_sez = pd.DataFrame({"Sprzedaz": 100.0 + 0.5 * t + 30.0 * np.sin(2 * np.pi * t / 12.0)}, index=daty)
+    raport_sez = analizuj_szereg(df_sez, "M")
+    linia_sug = next(l for l in raport_sez.splitlines() if "Sugerowane modele:" in l)
+    sug_modele = [m.strip() for m in linia_sug.split(":", 1)[1].split(",")]
+    assert "SARIMA" in sug_modele and "DHR" in sug_modele and "ARIMA" not in sug_modele
+    assert "Opcja ML (n >= 60):" in raport_sez and "TFT" in raport_sez and "NNAR" in raport_sez
+
+    df_nielin = pd.DataFrame({"Wzrost": 10.0 + (t - 30.0) ** 2}, index=daty)
+    raport_nl = analizuj_szereg(df_nielin, "R")
+    linia_nl = next(l for l in raport_nl.splitlines() if "Sugerowane modele:" in l)
+    assert "GAM" in linia_nl and "ARDL" in raport_nl
+
 
 def test_analizuj_szereg_przed_prognoza():
     daty = pd.date_range("2024-01-01", periods=24, freq="MS")
